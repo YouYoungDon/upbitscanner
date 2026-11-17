@@ -209,7 +209,7 @@ newWeight = clamp(oldWeight * 0.8 + target * 0.2, 0.5, 2.0)
 MIN_SAMPLES = 8   # 등장 8회 미만이면 조정하지 않는다
 ```
 
-**동결 중(11-28까지):** 판정 동안 점수 체계를 고정하려고 갱신을 멈췄다. 리포트는 계속 나온다. 마지막 갱신은 10-25. 설계: `docs/superpowers/specs/2026-10-30-score-reversal-design.md`.
+**동결 중(12-12까지, 11-17에 11-28에서 연장):** 판정 동안 점수 체계를 고정하려고 갱신을 멈췄다. 12-13 22:00 주간 실행부터 다시 학습한다. 리포트는 계속 나온다. 마지막 갱신은 10-25. 설계: `docs/superpowers/specs/2026-10-30-score-reversal-design.md`.
 
 ## 대시보드
 

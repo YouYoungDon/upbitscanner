@@ -205,19 +205,19 @@ describe('buildWeeklyReport', () => {
 })
 
 describe('weightsFrozen', () => {
-  it('판정 예상일(11-28)까지 가중치 학습을 멈춘다', () => {
+  it('연장한 기한(12-13 09:00 KST) 전까지 가중치 학습을 멈춘다', () => {
     expect(weightsFrozen(Date.parse('2026-11-01T13:00:00Z'))).toBe(true)
-    expect(weightsFrozen(Date.parse('2026-11-28T23:59:00Z'))).toBe(true)
+    expect(weightsFrozen(Date.parse('2026-12-12T23:59:00Z'))).toBe(true)
   })
   it('기한부터 학습한다', () => {
-    expect(weightsFrozen(Date.parse('2026-11-29T00:00:00Z'))).toBe(false)
+    expect(weightsFrozen(Date.parse('2026-12-13T00:00:00Z'))).toBe(false)
   })
 })
 
 describe('freezeNotice', () => {
   it('기한 14일 전부터 기한 전까지만 알린다', () => {
-    expect(freezeNotice(Date.parse('2026-11-10T00:00:00Z'))).toBeNull()
-    expect(freezeNotice(Date.parse('2026-11-22T13:00:00Z'))).toContain('7일')
-    expect(freezeNotice(Date.parse('2026-11-29T00:00:00Z'))).toBeNull()
+    expect(freezeNotice(Date.parse('2026-11-28T00:00:00Z'))).toBeNull()
+    expect(freezeNotice(Date.parse('2026-12-06T13:00:00Z'))).toContain('7일')
+    expect(freezeNotice(Date.parse('2026-12-13T00:00:00Z'))).toBeNull()
   })
 })
