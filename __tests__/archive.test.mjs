@@ -113,7 +113,14 @@ describe('archiveRegimeLabels', () => {
     expect(await archiveRegimeLabels(dir)).toBeNull()
     rmSyncTs(dir, { recursive: true })
   })
-  it('파일이 없으면 빈 Map', async () => {
-    expect((await archiveRegimeLabels(joinTs(tmpdirTs(), 'no-such-archive.jsonl'))).size).toBe(0)
+  it('파일이 없어도 null — 판정처럼 읽히지 않게(전부 연결 실패로 세지 않음)', async () => {
+    expect(await archiveRegimeLabels(joinTs(tmpdirTs(), 'no-such-archive.jsonl'))).toBeNull()
+  })
+  it('"regime":이 한 줄에 두 번 나오면 정규식 대신 파싱으로 맨 위 regime을 쓴다', async () => {
+    const dir = mkdtempSyncTs(joinTs(tmpdirTs(), 'archive-rg2-'))
+    const f = joinTs(dir, 'a.jsonl')
+    writeFileSyncTs(f, '{"timestamp":"a","buy":[{"regime":{"label":"가짜"}}],"regime":{"trend":"bull","label":"확장"}}\n')
+    expect([...(await archiveRegimeLabels(f)).entries()]).toEqual([['a', '확장']])
+    rmSyncTs(dir, { recursive: true })
   })
 })

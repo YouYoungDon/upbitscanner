@@ -321,6 +321,19 @@ describe('decideRegimeFilter', () => {
     const r = decideRegimeFilter(mk(wiggle(25, 0.02), wiggle(25, -0.01)), { final: true })
     expect(r.verdict).toBe('expired')
     expect(decideRegimeFilter(ok(), { final: true }).verdict).toBe('pass')
+    expect(decideRegimeFilter(mk(wiggle(25, -0.02), wiggle(25, 0.01)), { final: true }).verdict).toBe('fail')
+  })
+  it('마감이어도 결과가 다 안 나온 진입이 남아 있으면 expired로 넘기지 않는다', () => {
+    const r = decideRegimeFilter(mk(wiggle(25, 0.02), wiggle(25, -0.01)), { final: true, running: 3 })
+    expect(r.verdict).toBe('inconclusive')
+    expect(r.reasons.join()).toContain('결과 대기')
+  })
+  it('일반 t만 ≤ −2이고 겹침 보정 t는 > −2면 fail이 아니다', () => {
+    const rest = [...Array(8).fill(-0.06), ...Array(8).fill(0.02), ...Array(9).fill(-0.03)].map((v, i) => v + 0.001 * Math.sin(i))
+    const r = decideRegimeFilter(mk(rest, wiggle(25, 0.01)))
+    expect(r.t).toBeLessThanOrEqual(-2)
+    expect(r.tHac).toBeGreaterThan(-2)
+    expect(r.verdict).toBe('inconclusive')
   })
   it('쉰 진입이 없으면 이유에 표시하고 restN 0', () => {
     const rows = wiggle(6, 0.01).map((abs, i) => ({ day: 20000 + i, v: 0, abs, rest: false }))
@@ -333,6 +346,13 @@ describe('decideRegimeFilter', () => {
     const r = decideRegimeFilter(rows)
     expect(r.restMean).toBeCloseTo(-0.05, 9)
     expect(r.goMean).toBeCloseTo(0.03, 9)
+  })
+})
+
+describe('경계 시각 검사', () => {
+  it('파싱 안 되는 from·to는 조용히 0건이 아니라 오류', () => {
+    expect(() => ruleRows([], {}, { from: 'not-a-date' })).toThrow()
+    expect(() => regimeFilterRows([], new Map(), { from: REGIME_FILTER.FROM, to: 'nope' })).toThrow()
   })
 })
 
