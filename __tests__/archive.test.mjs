@@ -5,7 +5,7 @@ import { rmSync, existsSync, writeFileSync } from 'node:fs'
 import { mkdtempSync as mkdtempSyncTs, writeFileSync as writeFileSyncTs, rmSync as rmSyncTs } from 'node:fs'
 import { tmpdir as tmpdirTs } from 'node:os'
 import { join as joinTs } from 'node:path'
-import { archiveTimestamps, appendScan, readArchive, summarizeScans, coinHistory, scansInLastDays } from '../lib/archive.mjs'
+import { archiveTimestamps, archiveRegimeLabels, appendScan, readArchive, summarizeScans, coinHistory, scansInLastDays } from '../lib/archive.mjs'
 
 let file
 beforeEach(() => { file = join(tmpdir(), `arch-${Date.now()}-${Math.random().toString(36).slice(2)}.jsonl`) })
@@ -91,5 +91,24 @@ describe('archiveTimestamps', () => {
   })
   it('파일이 없으면 빈 배열', () => {
     expect(archiveTimestamps(joinTs(tmpdirTs(), 'no-such-archive.jsonl'))).toEqual([])
+  })
+})
+
+describe('archiveRegimeLabels', () => {
+  it('줄 단위로 시각 → 시장 상태 라벨만 남긴다(regime 없음·깨진 줄 건너뜀, 순서 달라도 파싱으로 대체)', async () => {
+    const dir = mkdtempSyncTs(joinTs(tmpdirTs(), 'archive-rg-'))
+    const f = joinTs(dir, 'a.jsonl')
+    writeFileSyncTs(f, [
+      '{"timestamp":"a","buy":[{"label":"가짜"}],"regime":{"trend":"bear","ratio":0.02,"label":"수축","emoji":"🔴"}}',
+      '{"timestamp":"b","buy":[]}',
+      '{"buy":[],"regime":{"trend":"bull","ratio":0.6,"label":"확장","emoji":"🟢"},"timestamp":"c"}',
+      '{깨진 줄', '',
+    ].join('\n'))
+    const m = await archiveRegimeLabels(f)
+    expect([...m.entries()]).toEqual([['a', '수축'], ['c', '확장']])
+    rmSyncTs(dir, { recursive: true })
+  })
+  it('파일이 없으면 빈 Map', async () => {
+    expect((await archiveRegimeLabels(joinTs(tmpdirTs(), 'no-such-archive.jsonl'))).size).toBe(0)
   })
 })

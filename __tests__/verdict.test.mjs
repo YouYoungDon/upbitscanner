@@ -262,23 +262,66 @@ describe('regimeFilterRows', () => {
 })
 
 describe('decideRegimeFilter', () => {
-  const rowsOf = (vals) => vals.map((v, i) => ({ day: 20000 + i, v, abs: -v, rest: v !== 0 }))
-  it('t ≥ 2 · 평균 ≥ 0.5%p · 전후반 양 → pass', () => {
-    expect(decideRegimeFilter(rowsOf([0.01, 0.012, 0.009, 0.011, 0.01])).verdict).toBe('pass')
+  // 진입일마다 쉰 건 하나(v = rest[i]) + 들어간 건 하나(abs = go[i]). 진입일 평균 = rest[i] / 2.
+  const mk = (rest, go) => rest.flatMap((v, i) => [
+    { day: 20000 + i, v, abs: -v, rest: true },
+    ...(go[i] == null ? [] : [{ day: 20000 + i, v: 0, abs: go[i], rest: false }]),
+  ])
+  const wiggle = (n, base, amp = 0.002) => Array.from({ length: n }, (_, i) => base + amp * Math.sin(i * 2.1))
+  const ok = () => mk(wiggle(25, 0.02), wiggle(25, 0.01))
+  it('두 t ≥ 2 · 평균 ≥ 0.5%p · 전후반 양 · 들어간 진입일 ≥ 20 · 들어간 건 플러스 → pass', () => {
+    const r = decideRegimeFilter(ok())
+    expect(r.verdict).toBe('pass')
+    expect(r.goDays).toBe(25)
+    expect(r.tHac).toBeGreaterThan(2)
   })
-  it('t ≤ −2 → fail', () => {
-    expect(decideRegimeFilter(rowsOf([-0.01, -0.012, -0.009, -0.011, -0.01])).verdict).toBe('fail')
+  it('쉬는 효과는 커도 들어간 건이 잃으면 inconclusive — 노출만 줄인 효과', () => {
+    const r = decideRegimeFilter(mk(wiggle(25, 0.02), wiggle(25, -0.01)))
+    expect(r.verdict).toBe('inconclusive')
+    expect(r.reasons.join()).toContain('들어간 건')
+  })
+  it('들어간 진입일이 20일 미만이면 inconclusive', () => {
+    const go = wiggle(25, 0.01).map((v, i) => (i < 19 ? v : null))
+    const r = decideRegimeFilter(mk(wiggle(25, 0.02), go))
+    expect(r.goDays).toBe(19)
+    expect(r.verdict).toBe('inconclusive')
+    expect(r.reasons.join()).toContain('들어간 진입일')
+  })
+  it('일반 t는 ≥ 2여도 겹침 보정 t가 < 2면 inconclusive', () => {
+    // 오래 이어지는 덩어리: 일반 t는 크지만 이웃 날끼리 닮아 겹침 보정 t가 작다
+    const rest = [...Array(8).fill(0.06), ...Array(8).fill(-0.02), ...Array(9).fill(0.03)].map((v, i) => v + 0.001 * Math.sin(i))
+    const r = decideRegimeFilter(mk(rest, wiggle(25, 0.01)))
+    expect(r.t).toBeGreaterThanOrEqual(2)
+    expect(r.tHac).toBeLessThan(2)
+    expect(r.verdict).toBe('inconclusive')
+  })
+  it('두 t ≤ −2 → fail', () => {
+    expect(decideRegimeFilter(mk(wiggle(25, -0.02), wiggle(25, 0.01))).verdict).toBe('fail')
   })
   it('진입일 5일 미만 → inconclusive(표본 부족)', () => {
-    const r = decideRegimeFilter(rowsOf([0.01, 0.012, 0.009, 0.011]))
+    const r = decideRegimeFilter(mk(wiggle(4, 0.02), wiggle(4, 0.01)))
     expect(r.verdict).toBe('inconclusive')
     expect(r.reasons.join()).toContain('표본 부족')
   })
-  it('t ≥ 2여도 평균 0.5%p 미만이면 inconclusive', () => {
-    expect(decideRegimeFilter(rowsOf([0.004, 0.0041, 0.0039, 0.004, 0.004])).verdict).toBe('inconclusive')
+  it('평균 0.5%p 미만이면 inconclusive', () => {
+    expect(decideRegimeFilter(mk(wiggle(25, 0.008, 0.0005), wiggle(25, 0.01))).verdict).toBe('inconclusive')
   })
   it('전반이 음(−)이면 inconclusive', () => {
-    expect(decideRegimeFilter(rowsOf([-0.002, -0.002, -0.002, 0.03, 0.03, 0.03, 0.03])).verdict).toBe('inconclusive')
+    const rest = [...Array(12).fill(-0.002), ...Array(13).fill(0.06)].map((v, i) => v + 0.0005 * Math.sin(i))
+    const r = decideRegimeFilter(mk(rest, wiggle(25, 0.01)))
+    expect(r.halves.first).toBeLessThan(0)
+    expect(r.verdict).toBe('inconclusive')
+  })
+  it('마감(final) 뒤에도 통과·실패가 아니면 expired', () => {
+    const r = decideRegimeFilter(mk(wiggle(25, 0.02), wiggle(25, -0.01)), { final: true })
+    expect(r.verdict).toBe('expired')
+    expect(decideRegimeFilter(ok(), { final: true }).verdict).toBe('pass')
+  })
+  it('쉰 진입이 없으면 이유에 표시하고 restN 0', () => {
+    const rows = wiggle(6, 0.01).map((abs, i) => ({ day: 20000 + i, v: 0, abs, rest: false }))
+    const r = decideRegimeFilter(rows)
+    expect(r.restN).toBe(0)
+    expect(r.reasons.join()).toContain('쉰 진입 없음')
   })
   it('쉰 건·들어간 건의 절대 수익 평균', () => {
     const rows = [{ day: 1, v: 0.05, abs: -0.05, rest: true }, { day: 1, v: 0, abs: 0.02, rest: false }, { day: 2, v: 0, abs: 0.04, rest: false }]

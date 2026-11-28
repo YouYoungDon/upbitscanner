@@ -10,7 +10,7 @@ import { baselineReturn } from '../../lib/market-baseline.mjs'
 import { PAPER } from '../../lib/paper.mjs'
 import { XL } from '../../lib/paper-books.mjs'
 import { VERDICT, ruleRows, decide, power, idealExit, fillGap, costFrom, vsRandom, SCORE_HYPOTHESIS, scoreRankDiff, REGIME_FILTER, regimeFilterRows, decideRegimeFilter } from '../../lib/verdict.mjs'
-import { readArchive } from '../../lib/archive.mjs'
+import { archiveRegimeLabels } from '../../lib/archive.mjs'
 import { WEIGHTS_FREEZE } from '../../lib/weekly.mjs'
 import { getDayCandles, candlesToOhlcv } from '../../lib/upbit.mjs'
 import { confirmedOhlcvAsOf } from '../../lib/ohlcv.mjs'
@@ -85,26 +85,38 @@ else {
   const vx = vsRandom(st.books.main_xl?.closed ?? [], st.books.random_xl?.closed ?? [], { open: [...(st.books.main_xl?.open ?? []), ...(st.books.random_xl?.open ?? [])] })
   console.log(`실체결 대조(1천만 XL — 자리 제약 없이 같은 스캔·같은 개수): 결과가 다 나온 같은 스캔 ${vx.scans}회 · 메인 − 무작위 ${pct(vx.mean)} (t ${tStr(vx)}, ${vx.days}일)`)
   // 하락장 쉬기 필터(사전 등록 docs/superpowers/specs/2026-11-28-regime-filter-design.md) — 절대 수익, 수축이면 0%
-  const labelByTs = new Map()
-  for (const scan of readArchive()) if (scan?.regime?.label) labelByTs.set(scan.timestamp, scan.regime.label)
+  const labelByTs = await archiveRegimeLabels()
+  const mmdd = (iso) => iso.slice(5, 10), dayBefore = (iso) => new Date(Date.parse(iso) - DAY).toISOString()
+  const rfLast = dayBefore(REGIME_FILTER.TO).slice(0, 10) // 마지막 진입일
   const RF_KO = {
     pass: '✅ 통과 — 새 장부·수축일 알림 억제 논의',
     fail: '⛔ 실패 — 필터 접기',
-    inconclusive: '⏸ 판정 불가 — 판정 가능 예상일까지 연장',
+    inconclusive: `⏸ 판정 불가 — ${rfLast} 진입까지 계속`,
+    expired: '⏹ 마감 — 판정 불가로 종료, 필터 접기',
   }
+  // 마감 = 마지막 진입(TO 전날)의 결과까지 다 나온 시점
+  const rfFinal = utcDay(Date.now()) >= utcDay(REGIME_FILTER.TO) - 1 + VERDICT.HOLD_WAIT_DAYS
   const showFilter = (label, from, to, { official }) => {
     const f = regimeFilterRows(sc.episodes, labelByTs, { from, to, cost })
-    const r = decideRegimeFilter(f.rows), p = power(f.rows)
-    console.log(`\n[${label}] 쉬기 − 필터 없음 ${pct(r.mean)} (t ${tStr(r)}, 진입일 ${r.days}일, ${r.n}건) · 전반 ${pct(r.halves.first)} / 후반 ${pct(r.halves.second)}` +
+    const r = decideRegimeFilter(f.rows, { final: official && rfFinal }), p = power(f.rows)
+    const tHacStr = r.tHac == null ? '-' : r.tHac.toFixed(2)
+    console.log(`\n[${label}] 쉬기 − 필터 없음 ${pct(r.mean)} (t ${tStr(r)} / 겹침 보정 t ${tHacStr}, 진입일 ${r.days}일, ${r.n}건) · 전반 ${pct(r.halves.first)} / 후반 ${pct(r.halves.second)}` +
       `${f.running ? ` · 결과가 다 안 나온 진입일의 ${f.running}건 제외` : ''}${f.unmatched ? ` · 시장 상태 연결 실패 ${f.unmatched}건 제외` : ''}`)
-    console.log(`  절대 수익(비용 차감): 쉰 건(수축) ${pct(r.restMean)} · 들어간 건 ${pct(r.goMean)}`)
+    console.log(`  절대 수익(비용 차감): 쉰 건(수축) ${pct(r.restMean)} · 들어간 건 ${pct(r.goMean)} (들어간 진입일 ${r.goDays}/${REGIME_FILTER.GO_MIN_DAYS}일)`)
     if (!official) return
-    const enough = p.need != null && p.days >= p.need
-    console.log(`  검정력: |t|=2에 필요한 진입일 ${p.need ?? '-'}일(지금 ${p.days}일) · 판정 가능 예상 ${p.need == null ? '-' : enough ? '지금 충분' : dayStr(p.etaDay)}`)
+    // 쉰 진입이 없으면 진입일 값이 전부 0이라 검정력이 '필요 0일'로 잘못 나온다
+    if (!r.restN) console.log('  검정력: - (쉰 진입 없음)')
+    else {
+      const enough = p.need != null && p.days >= p.need
+      console.log(`  검정력(일반 t 기준): |t|=2에 필요한 진입일 ${p.need ?? '-'}일(지금 ${p.days}일) · 판정 가능 예상 ${p.need == null ? '-' : enough ? '지금 충분' : dayStr(p.etaDay)}`)
+    }
     console.log(`  ▶ ${RF_KO[r.verdict]} · ${r.reasons.join(' · ')}`)
   }
-  showFilter(`사전 등록 필터 ${REGIME_FILTER.FROM.slice(0, 10)}~ 수축이면 쉬기, 절대 수익`, REGIME_FILTER.FROM, null, { official: true })
-  showFilter(`참고: ${REGIME_FILTER.PAST_FROM.slice(5, 10)}~${new Date(Date.parse(REGIME_FILTER.FROM) - DAY).toISOString().slice(5, 10)} 수축이면 쉬기, 데이터를 본 뒤 — 판정에 안 씀`, REGIME_FILTER.PAST_FROM, REGIME_FILTER.FROM, { official: false })
+  showFilter(`사전 등록 필터 ${REGIME_FILTER.FROM.slice(0, 10)}~${rfLast} 수축이면 쉬기, 절대 수익`, REGIME_FILTER.FROM, REGIME_FILTER.TO, { official: true })
+  // 참고 줄은 신호 정리(10-08) 전후로 나눈다 — 다른 스캐너가 만든 매수가 섞이지 않게
+  for (const [from, to] of [[REGIME_FILTER.PAST_FROM, VERDICT.FROM], [VERDICT.FROM, REGIME_FILTER.FROM]]) {
+    showFilter(`참고: ${mmdd(from)}~${mmdd(dayBefore(to))} 수축이면 쉬기, 데이터를 본 뒤 — 판정에 안 씀`, from, to, { official: false })
+  }
   show('참고: 신호 정리 전 06-11~10-07, 판정에 안 씀', '2026-06-01T00:00:00Z', VERDICT.FROM)
   console.log('\n모멘텀은 스코어카드 대상이 아니라 아래 장부로만 본다(스캔당 픽 평균 약 1개 — 장부가 사실상 픽 전부, 표본 작음).')
 }
