@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { clusteredT, hacT } from '../lib/perf-metrics.mjs'
-import { VERDICT, ruleRows, decide, power, idealExit, fillGap, costFrom, vsRandom, SCORE_HYPOTHESIS, scoreRankDiff, REGIME_FILTER, regimeFilterRows, decideRegimeFilter } from '../lib/verdict.mjs'
+import { VERDICT, ruleRows, decide, power, idealExit, fillGap, costFrom, vsRandom, SCORE_HYPOTHESIS, scoreRankDiff, REGIME_FILTER, regimeFilterRows, decideRegimeFilter, regimeFilterFinal } from '../lib/verdict.mjs'
 
 const D = (iso) => Math.floor(Date.parse(iso) / 86400_000)
 const ep = (iso, ret, exitDay, extra = {}) => ({
@@ -12,6 +12,11 @@ const flat = (from, n) => Object.fromEntries(Array.from({ length: n }, (_, i) =>
 
 describe('ruleRows', () => {
   const daily = flat('2026-10-01T00:00:00Z', 40)
+  it('경계 시각은 숫자로 비교 — 밀리초가 붙은 정각 진입도 그 시각부터의 구간에 든다', () => {
+    const eps = [ep('2026-10-08T00:00:00.000Z', 0.05, 2), ep('2026-10-08T00:00:00.500Z', 0.05, 2)]
+    expect(ruleRows(eps, daily, { from: '2026-10-08T00:00:00Z', cost: 0.003 }).rows).toHaveLength(2)
+    expect(ruleRows(eps, daily, { from: '2026-10-01T00:00:00Z', to: '2026-10-08T00:00:00Z', cost: 0.003 }).rows).toHaveLength(0)
+  })
   it('기간·저유동성·채점 없음·기준선 없음을 거르고 비용을 뺀다', () => {
     const eps = [
       ep('2026-10-09T00:00:00Z', 0.12, 2),
@@ -328,5 +333,14 @@ describe('decideRegimeFilter', () => {
     const r = decideRegimeFilter(rows)
     expect(r.restMean).toBeCloseTo(-0.05, 9)
     expect(r.goMean).toBeCloseTo(0.03, 9)
+  })
+})
+
+describe('regimeFilterFinal', () => {
+  // 마지막 진입일(03-31) + 결과 대기 8일 = 04-08 UTC부터 마감
+  it('마지막 진입의 결과까지 다 나온 날부터 true', () => {
+    expect(regimeFilterFinal(Date.parse('2027-04-07T23:59:59Z'))).toBe(false)
+    expect(regimeFilterFinal(Date.parse('2027-04-08T00:00:00Z'))).toBe(true)
+    expect(regimeFilterFinal(Date.parse('2026-11-28T00:00:00Z'))).toBe(false)
   })
 })

@@ -108,6 +108,11 @@ describe('archiveRegimeLabels', () => {
     expect([...m.entries()]).toEqual([['a', '수축'], ['c', '확장']])
     rmSyncTs(dir, { recursive: true })
   })
+  it('읽기 실패는 null(호출하는 쪽이 건너뛸 수 있게) — 디렉터리를 파일로 넘겨 EISDIR', async () => {
+    const dir = mkdtempSyncTs(joinTs(tmpdirTs(), 'archive-rg-err-'))
+    expect(await archiveRegimeLabels(dir)).toBeNull()
+    rmSyncTs(dir, { recursive: true })
+  })
   it('파일이 없으면 빈 Map', async () => {
     expect((await archiveRegimeLabels(joinTs(tmpdirTs(), 'no-such-archive.jsonl'))).size).toBe(0)
   })
