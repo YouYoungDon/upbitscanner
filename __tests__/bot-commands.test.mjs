@@ -108,6 +108,7 @@ describe('formatStatus', () => {
     expect(out).toContain('0.08')
     expect(out).toContain('8')
     expect(out).toContain('엘프')
+    expect(out).toContain('상위 매수</b> (참고용)')
   })
   it('kimchi 있으면 김치프 줄 (부호·밴드)', () => {
     const out = formatStatus({ ratio: 0.5, trend: 'neutral', buyCount: 10, sellCount: 20, topBuy: [], kimchi: { btcPremium: 0.042, band: 'overheat' } })

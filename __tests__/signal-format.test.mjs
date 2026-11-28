@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readableSignals } from '../lib/signal-format.mjs'
+import { readableSignals, BUY_REFERENCE_NOTE, buyAlertHeader } from '../lib/signal-format.mjs'
 
 describe('readableSignals', () => {
   it('골든크로스(Stoch·MACD)·거래량·지속을 근거로 추출', () => {
@@ -44,5 +44,20 @@ describe('readableSignals', () => {
   })
   it('빈 입력 안전', () => {
     expect(readableSignals(null)).toEqual({ reasons: [], warns: [], strategy: false })
+  })
+})
+
+describe('buyAlertHeader', () => {
+  it('제목·날짜 다음 줄에 참고용 표시(11-28 판정 실패)', () => {
+    expect(BUY_REFERENCE_NOTE).toBe('ℹ️ 참고용 — 시장 대비 우위 없음 (11-28 판정)')
+    const lines = buyAlertHeader('11월 28일 (토)', '09:00').split('\n')
+    expect(lines[0]).toContain('업비트 매수 신호')
+    expect(lines[1]).toContain('11월 28일 (토)')
+    expect(lines[1]).toContain('09:00')
+    expect(lines[2]).toBe(BUY_REFERENCE_NOTE)
+  })
+  it('날짜·시간은 HTML escape', () => {
+    expect(buyAlertHeader('<a>', '&')).toContain('&lt;a&gt;')
+    expect(buyAlertHeader('<a>', '&')).toContain('&amp;')
   })
 })

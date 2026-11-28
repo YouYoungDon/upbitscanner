@@ -20,7 +20,7 @@ import { selectPremiumAlerts, formatPremiumAlert } from '../lib/premium-alert.mj
 import { ensureFunding } from '../lib/funding.mjs'
 import { ensureEvents } from '../lib/exchange-events.mjs'
 import { applyBuyModifiers } from '../lib/buy-modifiers.mjs'
-import { readableSignals } from '../lib/signal-format.mjs'
+import { readableSignals, buyAlertHeader } from '../lib/signal-format.mjs'
 import scoringRegistry from '../lib/scoring/features/index.mjs'
 import { loadScoringConfig } from '../lib/scoring/config.mjs'
 import { runScoringShadow } from '../lib/scoring/context.mjs'
@@ -349,7 +349,7 @@ async function notifyTelegram(buyList, ctx = {}) {
   const tip = readable.some((r) => r.warns.some((w) => w.includes('추격')))
     ? '\n\n💡 ⚠️추격주의는 급등 후 진입 — 통계상 불리(관망 권장)'
     : ''
-  const header = `🔔 <b>업비트 매수 신호</b>\n🗓 <b>${esc(datePart)}</b>  ⏰ <b>${esc(timePart)}</b>`
+  const header = buyAlertHeader(datePart, timePart)
   const msg = `${header}\n━━━━━━━━━━━━━━\n${esc(marketLine)}${kimchiLine}${fundingLine}${lowLine}\n\n${blocks.join('\n\n')}${tip}`
   try {
     await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
