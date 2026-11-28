@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { clusteredT, hacT } from '../lib/perf-metrics.mjs'
-import { VERDICT, ruleRows, decide, power, idealExit, fillGap, costFrom, vsRandom, SCORE_HYPOTHESIS, scoreRankDiff } from '../lib/verdict.mjs'
+import { VERDICT, ruleRows, decide, power, idealExit, fillGap, costFrom, vsRandom, SCORE_HYPOTHESIS, scoreRankDiff, REGIME_FILTER, regimeFilterRows, decideRegimeFilter } from '../lib/verdict.mjs'
 
 const D = (iso) => Math.floor(Date.parse(iso) / 86400_000)
 const ep = (iso, ret, exitDay, extra = {}) => ({
@@ -229,5 +229,61 @@ describe('scoreRankDiff (사전 등록 가설: 점수 상위가 더 나쁜가)',
   it('동점은 같은 쪽으로 묶는다(하위 경계와 같은 점수는 하위)', () => {
     const rows = [{ score: 5, v: 1 }, { score: 5, v: 1 }, { score: 5, v: 1 }, { score: 6, v: 0 }, { score: 7, v: 0 }, { score: 8, v: -1 }].map((x) => ({ ...x, day: 1 }))
     expect(scoreRankDiff(rows).mean).toBeCloseTo(-1.5, 9) // top {7,8} 평균 −0.5 − bottom {5,5,5} 평균 1
+  })
+})
+
+describe('regimeFilterRows', () => {
+  const T1 = '2026-12-01T00:00:00.000Z', T2 = '2026-12-01T03:00:00.000Z', T3 = '2026-12-02T00:00:00.000Z'
+  const labels = new Map([[T1, '수축'], [T2, '확장'], [T3, '수축']])
+  const opts = { from: REGIME_FILTER.FROM, cost: 0.003 }
+  it('수축이면 쉬어 −abs, 들어간 건 0 — 같은 날은 전체 건수로 평균', () => {
+    const { rows } = regimeFilterRows([ep(T1, -0.10, 1), ep(T2, 0.04, 1)], labels, opts)
+    expect(rows.map((r) => r.v)).toEqual([expect.closeTo(0.103, 9), 0])
+    expect(rows.map((r) => r.abs)).toEqual([expect.closeTo(-0.103, 9), expect.closeTo(0.037, 9)])
+    expect(rows.map((r) => r.rest)).toEqual([true, false])
+    expect(clusteredT(rows).mean).toBeCloseTo(0.0515, 9)
+  })
+  it('아카이브에 없는 진입은 unmatched, from 이전은 세지 않음', () => {
+    const r = regimeFilterRows([ep('2026-12-01T05:00:00.000Z', 0.01, 1), ep('2026-11-28T00:00:00.000Z', 0.01, 1), ep(T1, 0.01, 1)], labels, opts)
+    expect(r.unmatched).toBe(1)
+    expect(r.rows).toHaveLength(1)
+  })
+  it('open이 하나라도 있는 날은 통째로 빼고, 저유동성은 제외', () => {
+    const open = { ...ep(T2, 0, 1), exit: { reason: 'open' } }
+    const r = regimeFilterRows([ep(T1, -0.1, 1), open, ep(T3, 0.02, 1), ep(T3, 0.5, 1, { lowLiquidity: true })], labels, opts)
+    expect(r.running).toBe(2) // 그날(T1·T2) 전체 건수
+    expect(r.rows).toHaveLength(1)
+    expect(r.rows[0].day).toBe(D(T3))
+  })
+  it('to 이후는 제외', () => {
+    const r = regimeFilterRows([ep(T1, 0.01, 1), ep(T3, 0.01, 1)], labels, { ...opts, to: '2026-12-02T00:00:00Z' })
+    expect(r.rows).toHaveLength(1)
+  })
+})
+
+describe('decideRegimeFilter', () => {
+  const rowsOf = (vals) => vals.map((v, i) => ({ day: 20000 + i, v, abs: -v, rest: v !== 0 }))
+  it('t ≥ 2 · 평균 ≥ 0.5%p · 전후반 양 → pass', () => {
+    expect(decideRegimeFilter(rowsOf([0.01, 0.012, 0.009, 0.011, 0.01])).verdict).toBe('pass')
+  })
+  it('t ≤ −2 → fail', () => {
+    expect(decideRegimeFilter(rowsOf([-0.01, -0.012, -0.009, -0.011, -0.01])).verdict).toBe('fail')
+  })
+  it('진입일 5일 미만 → inconclusive(표본 부족)', () => {
+    const r = decideRegimeFilter(rowsOf([0.01, 0.012, 0.009, 0.011]))
+    expect(r.verdict).toBe('inconclusive')
+    expect(r.reasons.join()).toContain('표본 부족')
+  })
+  it('t ≥ 2여도 평균 0.5%p 미만이면 inconclusive', () => {
+    expect(decideRegimeFilter(rowsOf([0.004, 0.0041, 0.0039, 0.004, 0.004])).verdict).toBe('inconclusive')
+  })
+  it('전반이 음(−)이면 inconclusive', () => {
+    expect(decideRegimeFilter(rowsOf([-0.002, -0.002, -0.002, 0.03, 0.03, 0.03, 0.03])).verdict).toBe('inconclusive')
+  })
+  it('쉰 건·들어간 건의 절대 수익 평균', () => {
+    const rows = [{ day: 1, v: 0.05, abs: -0.05, rest: true }, { day: 1, v: 0, abs: 0.02, rest: false }, { day: 2, v: 0, abs: 0.04, rest: false }]
+    const r = decideRegimeFilter(rows)
+    expect(r.restMean).toBeCloseTo(-0.05, 9)
+    expect(r.goMean).toBeCloseTo(0.03, 9)
   })
 })
