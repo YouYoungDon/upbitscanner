@@ -317,6 +317,17 @@ describe('decideRegimeFilter', () => {
     expect(r.halves.first).toBeLessThan(0)
     expect(r.verdict).toBe('inconclusive')
   })
+  it('전반·후반은 쉰 진입이 있는 날만으로 나눈다 — 수축이 앞쪽에 몰려도 막히지 않음', () => {
+    const w = (i) => 0.002 * Math.sin(i * 2.1)
+    const rows = []
+    for (let i = 0; i < 40; i++) {
+      if (i < 20) rows.push({ day: 30000 + i, v: 0.03 + w(i), abs: -0.03 - w(i), rest: true })
+      rows.push({ day: 30000 + i, v: 0, abs: 0.01 + w(i), rest: false })
+    }
+    const r = decideRegimeFilter(rows)
+    expect(r.halves.second).toBeGreaterThan(0)
+    expect(r.verdict).toBe('pass')
+  })
   it('마감(final) 뒤에도 통과·실패가 아니면 expired', () => {
     const r = decideRegimeFilter(mk(wiggle(25, 0.02), wiggle(25, -0.01)), { final: true })
     expect(r.verdict).toBe('expired')
