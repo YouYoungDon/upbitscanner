@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   vwapFill, exitRule, scanExit, netReturn, selectEntries, newBook, openPosition, closePosition, PAPER,
-  tickFloor, tickCeil, stopFill, upbitTick, entryHourExit, ensureBooks,
+  tickFloor, tickCeil, stopFill, upbitTick, entryHourExit, ensureBooks, quoteMarket, delistedExit, overdueWindow, MARKET_ALIASES,
 } from '../lib/paper.mjs'
 
 const H = 3600_000
@@ -252,5 +252,64 @@ describe('ensureBooks — 장부별 시작 자본', () => {
     expect(books.main).toBe(main)
     expect(books.main.startCash).toBeUndefined()
     expect(books.main_xl).toMatchObject({ cash: 10_000_000, startCash: 10_000_000, startedAt: 'x' })
+  })
+})
+
+describe('종목 코드 변경·상장 폐지 (12-21 QA: 클리어풀 CPOOL→CLEAR 포지션이 10일째 갇힘)', () => {
+  const D = 86400_000
+  const pos = { market: 'KRW-OLD', entryAt: 0, holdMax: 7, entryPrice: 100, lastPrice: 80 }
+  it('quoteMarket — 별칭이 있으면 새 코드로, 없으면 그대로', () => {
+    expect(quoteMarket('KRW-CPOOL')).toBe('KRW-CLEAR')
+    expect(quoteMarket('KRW-BTC')).toBe('KRW-BTC')
+    expect(quoteMarket('KRW-A', { 'KRW-A': { to: 'KRW-B', ratio: 1 } })).toBe('KRW-B')
+  })
+  it('1:1이 아닌 스왑 별칭은 가격 환산이 없어 오류 — 옛 진입가·손절가에 새 코드 가격을 대면 가짜 손절·익절이 난다', () => {
+    expect(() => quoteMarket('KRW-A', { 'KRW-A': { to: 'KRW-B', ratio: 10 } })).toThrow()
+  })
+  it('등록된 별칭은 모두 1:1 — 잘못 넣으면 매시 실행 전체가 멈추기 전에 테스트에서 잡는다', () => {
+    for (const [from, a] of Object.entries(MARKET_ALIASES)) {
+      expect(a.ratio, from).toBe(1)
+      expect(quoteMarket(from)).toBe(a.to)
+    }
+  })
+  it('별칭은 PAPER 밖에 둔다 — PAPER가 바뀌면 모델 변경 기록이 늘어 실험 중 규칙 변경으로 잡힌다', () => {
+    expect(JSON.stringify(PAPER)).not.toContain('CPOOL')
+  })
+  it('상장 목록에 없고 기한이 지났으면 마지막 가격으로 기한 청산(상장 폐지 표시)', () => {
+    const ex = delistedExit(pos, 9 * D, new Set(['KRW-BTC']))
+    expect(ex).toMatchObject({ type: 'time', at: 7 * D, delisted: true, thinBook: true }) // 시각은 기한 — 늦게 봐도 보유 구간이 늘지 않게
+    expect(ex.price).toBeCloseTo(80 * (1 - PAPER.STOP_SLIP))
+  })
+  it('마지막 가격이 없으면 진입가', () => {
+    expect(delistedExit({ ...pos, lastPrice: undefined }, 8 * D, new Set(['KRW-BTC'])).price).toBeCloseTo(100 * (1 - PAPER.STOP_SLIP))
+  })
+  it('기한 전·상장 중·목록 조회 실패(빈 목록)면 청산하지 않는다', () => {
+    expect(delistedExit(pos, 7 * D - 1, new Set(['KRW-BTC']))).toBeNull()
+    expect(delistedExit(pos, 8 * D, new Set(['KRW-OLD']))).toBeNull()
+    expect(delistedExit(pos, 8 * D, new Set())).toBeNull()
+    expect(delistedExit(pos, 8 * D, null)).toBeNull()
+  })
+  it('별칭이 있는 코드는 새 코드가 상장돼 있으면 상장 폐지가 아니다', () => {
+    expect(delistedExit({ ...pos, market: 'KRW-A' }, 8 * D, new Set(['KRW-B']), { 'KRW-A': { to: 'KRW-B', ratio: 1 } })).toBeNull()
+  })
+})
+
+describe('overdueWindow — 하루 넘게 기한을 넘긴 포지션은 기한 뒤 봉을 보지 않는다', () => {
+  const D = 86400_000
+  const pos = { entryAt: 0, holdMax: 7, entryPrice: 100, stopLoss: 88, takeProfit: 112 }
+  const bars = [{ t: 6 * D, open: 100, high: 101, low: 99, close: 100 }, { t: 7 * D - H, open: 100, high: 101, low: 99, close: 95 }, { t: 9 * D, open: 90, high: 91, low: 80, close: 85 }]
+  it('정상 운영(기한 뒤 하루 이내)이면 null — 기존 동작 그대로', () => {
+    expect(overdueWindow(pos, bars, 7 * D + H)).toBeNull()
+    expect(overdueWindow(pos, bars, 8 * D)).toBeNull()
+  })
+  it('밀린 포지션은 기한 전 봉만 남기고, 터치가 없으면 기한 직전 봉 종가로 기한 청산', () => {
+    const w = overdueWindow(pos, bars, 10 * D)
+    expect(w.bars.map((b) => b.t)).toEqual([6 * D, 7 * D - H])
+    expect(scanExit(pos, w.bars, true)).toBeNull() // 기한 뒤(9일째) 손절 터치는 보지 않는다
+    expect(w.fallback).toMatchObject({ type: 'time', at: 7 * D, thinBook: true, overdue: true })
+    expect(w.fallback.price).toBeCloseTo(95 * (1 - PAPER.STOP_SLIP))
+  })
+  it('기한 전 봉이 없으면 fallback 없음', () => {
+    expect(overdueWindow(pos, [bars[2]], 10 * D).fallback).toBeNull()
   })
 })

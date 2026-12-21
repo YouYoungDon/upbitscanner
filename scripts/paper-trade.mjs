@@ -11,6 +11,7 @@ import { readJson, writeJson, withLock, DATA_DIR } from '../lib/store.mjs'
 import { sendTelegram } from '../lib/notify.mjs'
 import {
   PAPER, ensureBooks, vwapFill, exitRule, scanExit, stopFill, entryHourExit, selectEntries, openPosition, closePosition,
+  quoteMarket, delistedExit, overdueWindow,
 } from '../lib/paper.mjs'
 import { BOOKS, bookByKey, limitsOf, matchCount, equityPoint } from '../lib/paper-books.mjs'
 
@@ -52,21 +53,36 @@ const toBars = (raw) => [...raw].reverse().map((c) => ({
 // 실행 안 조회 캐시 — 장부 6개가 같은 시장을 들고 있어도 한 번만 부른다(XL 보유 수백 건의 API 부담).
 // 시간봉은 그 시장 보유 포지션 중 가장 오래된 진입을 덮는 길이로 한 번 받는다(sinceOf). scanExit는 진입 이전 봉을
 // 건너뛰므로 포지션마다 따로 받던 때와 결과가 같다. 실패(null)도 캐시 — 같은 실행에서 같은 시장은 같은 "다음 회차 재확인".
-const cache = { hour: new Map(), minute: new Map(), sinceOf: new Map() }
+// 시세 조회는 quoteMarket(별칭 → 새 코드) 기준. listed는 실행당 한 번 받는 상장 목록(실패면 빈 Set).
+const cache = { hour: new Map(), minute: new Map(), sinceOf: new Map(), listed: null }
 function resetCache(st) {
-  cache.hour.clear(); cache.minute.clear(); cache.sinceOf.clear()
+  cache.hour.clear(); cache.minute.clear(); cache.sinceOf.clear(); cache.listed = null
   for (const b of Object.values(st.books)) {
-    for (const p of b.open) cache.sinceOf.set(p.market, Math.min(cache.sinceOf.get(p.market) ?? Infinity, p.entryAt))
+    for (const p of b.open) { const q = quoteMarket(p.market); cache.sinceOf.set(q, Math.min(cache.sinceOf.get(q) ?? Infinity, p.entryAt)) }
   }
 }
 
+// 200개(약 8일)를 넘게 필요하면 쪽을 넘겨 받는다 — 시세 조회 실패로 밀린 포지션도 진입 이후 봉을 다 보게(최대 HOUR_PAGES쪽).
+// 정상 운영에선 보유가 7일 남짓이라 한 쪽이다. 어느 쪽이든 실패하면 이번 회차는 실패(null)로 — 일부 봉만으로 청산을
+// 확정하면 앞쪽 손절을 놓친 채 영구 기록된다(minuteBars와 같은 원칙). 상한(약 33일)을 넘는 부분은 받은 데까지 쓴다.
+const HOUR_PAGES = 4
 async function hourCandles(market, sinceMs) {
   if (cache.hour.has(market)) return cache.hour.get(market)
   const since = Math.min(sinceMs, cache.sinceOf.get(market) ?? sinceMs)
-  const hours = Math.min(200, Math.ceil((Date.now() - since) / 3600_000) + 2)
-  const raw = await getMinuteCandles(market, 60, hours)
-  await sleep(120)
-  const bars = Array.isArray(raw) ? toBars(raw) : null
+  let need = Math.ceil((Date.now() - since) / 3600_000) + 2
+  const raw = []
+  let to
+  for (let page = 0; page < HOUR_PAGES && need > 0; page++) {
+    const got = await getMinuteCandles(market, 60, Math.min(200, need), to)
+    await sleep(120)
+    if (!Array.isArray(got)) { cache.hour.set(market, null); return null }
+    raw.push(...got)
+    need -= got.length
+    if (got.length < 200) break
+    to = got.at(-1).candle_date_time_utc + 'Z' // 가장 오래된 봉 — 그 이전 쪽
+  }
+  const seen = new Set()
+  const bars = toBars(raw).filter((b) => !seen.has(b.t) && seen.add(b.t)) // 쪽 경계 중복 방어(업비트 to는 그 시각 제외)
   cache.hour.set(market, bars)
   return bars
 }
@@ -85,9 +101,17 @@ async function minuteBars(market, hourStart) {
 const HOUR = 3600_000
 const hourOf = (ms) => Math.floor(ms / HOUR) * HOUR
 
+// 실패(빈 목록)는 캐시하지 않는다 — markEquity가 다시 받아 상폐 종목을 걸러야 ticker 요청 전체가 안 깨진다.
+async function listedMarkets() {
+  if (cache.listed) return cache.listed
+  const s = new Set(((await getMarkets()) || []).map((m) => m.market))
+  if (s.size) cache.listed = s
+  return s
+}
+
 // 봉 안 손절 → 그 시간 1분봉으로 체결가를 다시 잡는다(stopFill). 조회 실패면 손절가(호가 내림).
-async function refineStop(pos, exit) {
-  const minutes = await minuteBars(pos.market, exit.at)
+async function refineStop(pos, exit, market = pos.market) {
+  const minutes = await minuteBars(market, exit.at)
   const hit = minutes?.find((m) => m.low <= pos.stopLoss)
   return { ...exit, price: stopFill(pos.stopLoss, minutes), at: hit?.t ?? exit.at, minuteFill: !!hit }
 }
@@ -95,10 +119,10 @@ async function refineStop(pos, exit) {
 // v2: 진입한 시간의 남은 분을 1분봉으로 확인. 그 시간이 다 지나고 아무 일 없으면 다시 보지 않게 표시한다.
 // 조회에 실패하면 { pending: true } — 그 뒤 시간봉으로 넘어가면 진입 시간의 손절을 놓치고 더 늦은(좋은) 청산이
 // 기록될 수 있어서, 이 포지션은 이번 회차를 통째로 건너뛰고 다음 회차에 다시 본다.
-async function checkEntryHour(pos, now) {
+async function checkEntryHour(pos, now, market = pos.market) {
   if (pos.entryHourChecked) return null
   const h = hourOf(pos.entryAt)
-  const bars = await minuteBars(pos.market, h)
+  const bars = await minuteBars(market, h)
   if (!bars) return { pending: true }
   const exit = entryHourExit(pos, bars)
   if (exit) return { ...exit, minuteFill: true }
@@ -121,16 +145,29 @@ async function checkExits(st, now, keys, budgetMs = Infinity) {
     const book = st.books[src]
     const due = now >= pos.entryAt + pos.holdMax * 86400_000
     if (!due && Date.now() - t0 > budgetMs) { deferred++; continue }
-    const candles = await hourCandles(pos.market, pos.entryAt)
-    if (!candles) { console.log(`  ${src} ${pos.market} 1시간봉 조회 실패 — 다음 회차에 재확인`); continue }
+    const q = quoteMarket(pos.market)
+    const candles = await hourCandles(q, pos.entryAt)
+    // 상폐·코드 변경 종목은 오류(null) 대신 빈 배열로 올 수도 있다 — 둘 다 상장 목록으로 확인한다
+    const gone = !candles?.length ? delistedExit(pos, now, await listedMarkets()) : null
+    if (!candles && !gone) { console.log(`  ${src} ${pos.market} 1시간봉 조회 실패 — 다음 회차에 재확인`); continue }
+    if (gone) {
+      console.log(`  ${src} ${pos.market} 상장 목록에 없음 — 기한 지나 마지막 가격으로 청산`)
+      const c = closePosition(book, pos, gone)
+      Object.assign(c, { thinBook: true, delisted: true }, q !== pos.market ? { quotedAs: q } : {})
+      closed.push(c)
+      log({ ev: 'close', ...c })
+      continue
+    }
     // 체결 모델은 포지션을 산 때의 것을 따른다(v1 포지션에 v2 규칙을 섞지 않는다)
     const v2 = (pos.fillModel ?? 1) >= 2
-    let exit = v2 ? await checkEntryHour(pos, now) : null
+    let exit = v2 ? await checkEntryHour(pos, now, q) : null
     if (exit?.pending) { console.log(`  ${src} ${pos.market} 진입 시간 1분봉 조회 실패 — 다음 회차에 재확인`); continue }
-    if (!exit) exit = scanExit(pos, candles, v2)
-    if (exit?.intraBar) exit = await refineStop(pos, exit)
+    const od = overdueWindow(pos, candles, now) // 하루 넘게 밀린 포지션만 — 기한 뒤 봉은 보지 않는다
+    if (!exit) exit = scanExit(pos, od ? od.bars : candles, v2)
+    if (exit?.intraBar) exit = await refineStop(pos, exit, q)
+    if (!exit && od?.fallback) exit = od.fallback
     if (!exit && now >= pos.entryAt + pos.holdMax * 86400_000) {
-      const ob = (await getOrderbook([pos.market]))?.[pos.market]
+      const ob = (await getOrderbook([q]))?.[q]
       const f = ob ? vwapFill(ob.bids, { qty: pos.qty }) : null
       const last = candles.at(-1)?.close
       if (f?.filled) exit = { type: 'time', price: f.price, at: now }
@@ -140,6 +177,8 @@ async function checkExits(st, now, keys, budgetMs = Infinity) {
     const c = closePosition(book, pos, exit)
     if (exit.thinBook) c.thinBook = true
     if (exit.minuteFill != null) c.minuteFill = exit.minuteFill
+    if (q !== pos.market) c.quotedAs = q
+    if (exit.overdue) c.overdue = true
     closed.push(c)
     log({ ev: 'close', ...c })
   }
@@ -190,10 +229,13 @@ async function enterNew(st, now, defs, logs) {
 async function markEquity(st, now) {
   // 상폐 종목이 하나라도 섞이면 업비트 ticker 요청 전체가 실패한다 — 상장 목록으로 거르고 100개씩 나눠 부른다.
   // 목록 조회가 실패(빈 배열)하면 거르지 않는다. 시세가 빠진 포지션은 equityPoint가 마지막으로 받은 가격을 쓴다.
-  const listed = new Set(((await getMarkets()) || []).map((m) => m.market))
-  const markets = [...new Set(Object.values(st.books).flatMap((b) => b.open.map((p) => p.market)))].filter((m) => !listed.size || listed.has(m))
-  const px = {}
-  for (let i = 0; i < markets.length; i += 100) for (const t of (await getTicker(markets.slice(i, i + 100))) || []) px[t.market] = t.trade_price
+  // 코드가 바뀐 종목은 새 코드(quoteMarket)로 받아 장부의 원래 코드에 매긴다.
+  const listed = await listedMarkets()
+  const held = [...new Set(Object.values(st.books).flatMap((b) => b.open.map((p) => p.market)))]
+  const markets = [...new Set(held.map((m) => quoteMarket(m)))].filter((m) => !listed.size || listed.has(m))
+  const quoted = {}
+  for (let i = 0; i < markets.length; i += 100) for (const t of (await getTicker(markets.slice(i, i + 100))) || []) quoted[t.market] = t.trade_price
+  const px = Object.fromEntries(held.filter((m) => quoted[quoteMarket(m)] != null).map((m) => [m, quoted[quoteMarket(m)]]))
   const point = equityPoint(st.books, px, now)
   st.equity = [...st.equity, point].slice(-MAX_EQUITY_POINTS)
   return point
