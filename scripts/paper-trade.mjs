@@ -156,7 +156,6 @@ async function checkExits(st, now, keys, budgetMs = Infinity) {
       Object.assign(c, { thinBook: true, delisted: true }, q !== pos.market ? { quotedAs: q } : {})
       closed.push(c)
       log({ ev: 'close', ...c })
-      await sendTelegram(delistedNotice(src, c)) // 실패해도 청산은 그대로(no-op·false 반환)
       continue
     }
     // 체결 모델은 포지션을 산 때의 것을 따른다(v1 포지션에 v2 규칙을 섞지 않는다)
@@ -270,6 +269,9 @@ async function run() {
   const eq = await markEquity(st, now)
   st.lastRun = new Date(now).toISOString()
   await writeJson(FILE, st)
+  // 상장 목록에 없어 닫은 포지션 알림은 장부 저장 뒤 한 번에 — 저장 전에 죽으면 다음 회차에 다시 닫히며 알림이 겹친다
+  const gone = closed.filter((c) => c.delisted)
+  if (gone.length) await sendTelegram(gone.map((c) => delistedNotice(c.source, c)).join('\n')) // 실패해도 no-op(false)
   const pct = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(2)}%`
   for (const c of closed) console.log(`청산 ${c.source} ${c.korean_name || c.market} ${c.exitType} ${pct(c.net)}`)
   for (const o of opened) console.log(`진입 ${o.source} ${o.korean_name || o.market} @${o.entryPrice} (스캔가 ${o.scanPrice})`)
