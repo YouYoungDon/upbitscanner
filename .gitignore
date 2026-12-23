@@ -19,3 +19,6 @@ data/news-state.json
 data/news-watch-health.json
 data/market-baseline.json
 data/premium-alert-state.json
+
+# 회사 스캐너 요약(외부 자료, 커밋 금지)
+backupData.md
