@@ -11,7 +11,7 @@ import { readJson, writeJson, withLock, DATA_DIR } from '../lib/store.mjs'
 import { sendTelegram } from '../lib/notify.mjs'
 import {
   PAPER, ensureBooks, vwapFill, exitRule, scanExit, stopFill, entryHourExit, selectEntries, openPosition, closePosition,
-  quoteMarket, delistedExit, overdueWindow,
+  quoteMarket, delistedExit, overdueWindow, delistedNotice,
 } from '../lib/paper.mjs'
 import { BOOKS, bookByKey, limitsOf, matchCount, equityPoint } from '../lib/paper-books.mjs'
 
@@ -156,6 +156,7 @@ async function checkExits(st, now, keys, budgetMs = Infinity) {
       Object.assign(c, { thinBook: true, delisted: true }, q !== pos.market ? { quotedAs: q } : {})
       closed.push(c)
       log({ ev: 'close', ...c })
+      await sendTelegram(delistedNotice(src, c)) // 실패해도 청산은 그대로(no-op·false 반환)
       continue
     }
     // 체결 모델은 포지션을 산 때의 것을 따른다(v1 포지션에 v2 규칙을 섞지 않는다)

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   vwapFill, exitRule, scanExit, netReturn, selectEntries, newBook, openPosition, closePosition, PAPER,
-  tickFloor, tickCeil, stopFill, upbitTick, entryHourExit, ensureBooks, quoteMarket, delistedExit, overdueWindow, MARKET_ALIASES,
+  tickFloor, tickCeil, stopFill, upbitTick, entryHourExit, ensureBooks, quoteMarket, delistedExit, overdueWindow, MARKET_ALIASES, delistedNotice,
 } from '../lib/paper.mjs'
 
 const H = 3600_000
@@ -296,7 +296,7 @@ describe('종목 코드 변경·상장 폐지 (12-21 QA: 클리어풀 CPOOL→CL
 
 describe('overdueWindow — 하루 넘게 기한을 넘긴 포지션은 기한 뒤 봉을 보지 않는다', () => {
   const D = 86400_000
-  const pos = { entryAt: 0, holdMax: 7, entryPrice: 100, stopLoss: 88, takeProfit: 112 }
+  const pos = { market: 'KRW-CPOOL', entryAt: 0, holdMax: 7, entryPrice: 100, stopLoss: 88, takeProfit: 112 }
   const bars = [{ t: 6 * D, open: 100, high: 101, low: 99, close: 100 }, { t: 7 * D - H, open: 100, high: 101, low: 99, close: 95 }, { t: 9 * D, open: 90, high: 91, low: 80, close: 85 }]
   it('정상 운영(기한 뒤 하루 이내)이면 null — 기존 동작 그대로', () => {
     expect(overdueWindow(pos, bars, 7 * D + H)).toBeNull()
@@ -311,5 +311,18 @@ describe('overdueWindow — 하루 넘게 기한을 넘긴 포지션은 기한 �
   })
   it('기한 전 봉이 없으면 fallback 없음', () => {
     expect(overdueWindow(pos, [bars[2]], 10 * D).fallback).toBeNull()
+  })
+  it('별칭 없는 정상 종목은 하루 넘게 밀려도 null — PC가 꺼졌던 경우 청산 규칙을 바꾸지 않는다(규칙 고정)', () => {
+    expect(overdueWindow({ ...pos, market: 'KRW-BTC' }, bars, 10 * D)).toBeNull()
+  })
+})
+
+describe('delistedNotice — 상장 목록에 없어 청산한 포지션 알림', () => {
+  it('장부·종목·손익과 별칭 등록 확인 안내를 담는다', () => {
+    const m = delistedNotice('random_xl', { market: 'KRW-FOO', korean_name: '푸', net: -0.05 })
+    expect(m).toContain('random_xl')
+    expect(m).toContain('KRW-FOO')
+    expect(m).toContain('-5.0%')
+    expect(m).toContain('MARKET_ALIASES')
   })
 })
