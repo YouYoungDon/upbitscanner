@@ -39,6 +39,22 @@ describe('doubleBottom — 최근 두 저점과 목선', () => {
   it('저점이 하나뿐(나머지가 붙어 있음)이면 null', () => {
     expect(doubleBottom([bar(100), bar(101), bar(102)], 45, 5)).toBeNull()
   })
+  it('단순 V자(150→100→148)는 W자가 아니다 — 2차 저점이 국소 저점이 아니면 null', () => {
+    const v = [...ramp(150, 100, 23), ...ramp(100, 148, 23).slice(1)].map((p) => ({ low: p, high: p * 1.01, close: p }))
+    expect(doubleBottom(v, 45, 5)).toBeNull()
+  })
+  it('목선이 두 저점보다 3% 이상 높지 않으면(밋밋한 바닥) null', () => {
+    const flat = [bar(110), bar(100, 101), bar(101, 102), bar(101, 102), bar(101, 102), bar(101, 102), bar(100.5, 101.5), bar(101, 102), bar(101, 102)]
+    expect(doubleBottom(flat, 45, 5)).toBeNull()
+  })
+  it('목선 돌파는 마감된 봉(끝에서 두 번째) 종가로 따로 본다', () => {
+    const base = [...Array(10).fill(0).map(() => bar(120)), bar(100), bar(105), bar(110, 130), bar(108), bar(106), bar(104), bar(103), bar(102.5), bar(110)]
+    const live = doubleBottom([...base, { low: 112, high: 135, close: 133 }], 45, 5)
+    expect(live.broken).toBe(true)
+    expect(live.closedAbove).toBe(false)
+    const closed = doubleBottom([...base, { low: 112, high: 135, close: 133 }, { low: 128, high: 134, close: 131 }], 45, 5)
+    expect(closed.closedAbove).toBe(true)
+  })
 })
 
 describe('daysToCross — 일정 추세가 이어질 때 교차까지', () => {
@@ -52,6 +68,7 @@ describe('daysToCross — 일정 추세가 이어질 때 교차까지', () => {
     expect(b.price).toBeGreaterThan(32.6)
   })
   it('이미 e20 ≥ e50이면 0일', () => expect(daysToCross(10, 9, 10, 0).days).toBe(0))
+  it('현재가가 EMA50 위면 횡보만 해도 교차한다', () => expect(daysToCross(90, 100, 101, 0).days).toBeGreaterThan(0))
 })
 
 describe('priceToCrossWithin', () => {

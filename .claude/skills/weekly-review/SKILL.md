@@ -9,7 +9,8 @@ allowed-tools: Bash(node scripts/research/market/market-status.mjs*) Bash(node s
 전부 읽기 전용이다.
 
 1. **재학습 확인**
-   - `data/signal-weights.meta.json`의 `learnedUntil`이 이번 주(직전 일요일 22:00 전후)로 넘어갔는지
+   - `data/weekly-analysis.json`의 `weeks.at(-1)`: `timestamp`가 직전 일요일 22:00 실행이고 `learned.skipped === false`인지(재학습 정상). `learned.records`가 지난주보다 늘었는지
+   - `learnedUntil`(meta·learned 둘 다)은 **판정이 끝난 마지막 픽 시각**이라 실행 시각보다 약 2일 이르다(예: 12-20 실행 → 12-18T21Z). 일요일 22:00과 다르다고 이상으로 보지 않는다 — 지난주 값보다 앞으로 갔는지만 본다
    - `data/weekly-analysis.json`의 `weeks` 마지막 항목 timestamp가 이번 주인지, `sideStats`(매수/매도 건수·적중률), `signalStats` 상위 몇 개
    - 가중치 값 범위(`data/signal-weights.json`) — 지난주와 크게 튀었으면 짚는다
    - 스케줄러 결과: `node scripts/daily-check.mjs 168`의 UpbitWeekly_Sun 줄

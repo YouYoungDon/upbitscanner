@@ -20,3 +20,8 @@ export async function dayHistory(market, pages = 1) {
 
 export const pct = (v, digits = 1) => (Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${(v * 100).toFixed(digits)}%` : '-')
 export const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN }
+
+// doubleBottom 결과의 목선 상태 — 마지막 일봉은 오늘 진행 중이라 "마감 돌파"와 "장중 돌파"를 나눈다
+export const neckStatus = (w) => (w.closedAbove ? '✅ 목선 위 마감(어제 종가)' : w.broken ? '목선 장중 돌파(오늘 마감 확인 전)' : `목선까지 ${pct(w.toNeck)}`)
+// EMA·간격은 오늘 진행 중 봉까지 넣어 계산한다 — 사전 등록 필터(btcRegime)는 확정봉 기준이라 경계 근처에선 다를 수 있다
+export const LIVE_NOTE = '(장중 기준 — 필터 판정은 확정봉)'

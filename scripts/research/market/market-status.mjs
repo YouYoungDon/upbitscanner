@@ -7,27 +7,29 @@ import { fileURLToPath } from 'node:url'
 import { calcRSI } from '../../../lib/indicators.mjs'
 import { getMarkets } from '../../../lib/upbit.mjs'
 import { emaGap, bearEpisodes, doubleBottom, daysToCross } from '../../../lib/market-tech.mjs'
-import { dayHistory, sleep, pct, median } from './day-history.mjs'
+import { dayHistory, sleep, pct, median, neckStatus, LIVE_NOTE } from './day-history.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const won = (v) => (v >= 1e4 ? `${Math.round(v / 1e4).toLocaleString()}만` : String(v))
 
 async function trend(market) {
-  const bars = await dayHistory(market, 1)
+  const bars = await dayHistory(market, 1).catch(() => [])
+  if (bars.length < 60) { console.log(`\n## ${market}: 일봉 ${bars.length}개 — 추세 계산 불가(API 실패 또는 데이터 부족)`); return }
   const cl = bars.map((b) => b.close), last = cl.at(-1)
   const now = emaGap(cl), wk = emaGap(cl.slice(0, -7))
   const speed = (now.gap - wk.gap) / 7 // 하루 간격 변화(+면 좁혀짐)
   const { current } = bearEpisodes(cl)
   const w = doubleBottom(bars, 45, 5)
   console.log(`\n## ${market} ${won(last)} · 7일 ${pct(last / cl.at(-8) - 1)} · 30일 ${pct(last / cl.at(-31) - 1)}`)
-  console.log(`EMA20 ${won(now.e20)} / EMA50 ${won(now.e50)} · 간격 ${pct(now.gap)} (7일 전 ${pct(wk.gap)}, 하루 ${pct(speed, 2)}p)` +
+  console.log(`EMA20 ${won(now.e20)} / EMA50 ${won(now.e50)} · 간격 ${pct(now.gap)} ${LIVE_NOTE} (7일 전 ${pct(wk.gap)}, 하루 ${pct(speed, 2)}p)` +
     (now.gap < 0 && speed > 0 ? ` · 이 속도면 교차까지 약 ${Math.ceil(-now.gap / speed)}일` : ''))
   if (current) {
     const s = (dr) => { const r = daysToCross(now.e20, now.e50, last, dr); return r ? `${r.days}일(${won(r.price)})` : '안 됨' }
     console.log(`하락배열 ${current.days}일째(${bars[current.start].d}~) · 가장 깊은 간격 ${pct(current.minGap)} · 종가 저점 ${won(current.low)}(${bars[current.lowI].d}) 대비 ${pct(last / current.low - 1)}`)
     console.log(`교차 시나리오: 횡보 ${s(0)} · 매일 +0.5% ${s(0.005)} · +1% ${s(0.01)} · +2% ${s(0.02)}`)
   } else console.log('하락배열 아님(EMA20 ≥ EMA50)')
-  if (w) console.log(`W자: 1차 저점 ${won(w.first.low)}(${bars[w.first.i].d}) · 목선 ${won(w.neck)} · 2차 저점 ${won(w.second.low)}(${bars[w.second.i].d}, ${w.higherLow ? '더 높음' : '더 낮음'}) · ${w.broken ? '✅ 목선 돌파' : `목선까지 ${pct(w.toNeck)}`}`)
+  if (w) console.log(`W자: 1차 저점 ${won(w.first.low)}(${bars[w.first.i].d}) · 목선 ${won(w.neck)} · 2차 저점 ${won(w.second.low)}(${bars[w.second.i].d}, ${w.higherLow ? '더 높음' : '더 낮음'}) · ${neckStatus(w)}`)
+  else console.log('W자: 최근 45일에 뚜렷한 두 바닥 없음')
 }
 
 function regimeTrend() {
