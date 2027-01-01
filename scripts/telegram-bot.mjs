@@ -15,7 +15,8 @@ import {
   parseCommand, resolveSymbol,
   formatCoin, formatStatus, formatStrategy, formatPositions, formatScorecard, formatHelp, formatNotFound, formatPaper,
 } from '../lib/bot-commands.mjs'
-import { loadPaperView } from '../lib/paper-summary.mjs'
+import { loadTrendView } from '../lib/trend-hold.mjs'
+import { readWatchRecords, watchSummary } from '../lib/base-watch.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -132,11 +133,11 @@ async function handleScorecard() {
 }
 
 // 모의매매: 대시보드 API 우선(15초 — /api/paper는 업비트 현재가를 받느라 3초를 넘길 수 있다).
-// 대시보드가 꺼져 있으면 같은 로더(lib/paper-summary loadPaperView)로 직접 — 현재가도 직접 받는다.
+// 대시보드가 꺼져 있으면 같은 로더(lib/trend-hold loadTrendView)로 직접 — 현재가도 직접 받는다.
 async function handlePaper() {
   const v = await localApi('/api/paper', 15_000)
   if (v) return formatPaper(v)
-  return formatPaper(await loadPaperView({ readJson, getTicker, listedMarkets: async () => ((await getMarkets()) || []).map((m) => m.market) }))
+  return formatPaper(await loadTrendView({ readJson, getTicker, readWatch: async () => watchSummary(await readWatchRecords()) }))
 }
 
 function handleScan() {

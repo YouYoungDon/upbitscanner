@@ -14,7 +14,7 @@ const args = process.argv.slice(2)
 if (!args.length) { console.error('사용: coin-check.mjs <심볼|한글이름> ...'); process.exit(1) }
 
 const jsonl = (f) => readFileSync(join(ROOT, 'data', f), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
-const archive = jsonl('scan-archive.jsonl'), plog = jsonl('paper-trades-log.jsonl')
+const archive = jsonl('scan-archive.jsonl'), plog = jsonl('archive/paper-2026/paper-trades-log.jsonl')
 const markets = await getMarkets()
 const btc = await dayHistory('KRW-BTC', 1).catch(() => []) // 실패하면 BTC 비교만 빠진다
 const btcRet = new Map(btc.slice(1).map((b, i) => [b.d, b.close / btc[i].close - 1]))

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { scanSlots, newsEvents, taskFlags, paperActivity, monitorTimestamps } from '../lib/daily-check.mjs'
+import { scanSlots, newsEvents, taskFlags, trendFlag, monitorTimestamps } from '../lib/daily-check.mjs'
 
 const H = 3600_000
 const T = (iso) => Date.parse(iso)
@@ -55,19 +55,17 @@ describe('taskFlags — 작업 스케줄러 이상', () => {
   })
 })
 
-describe('paperActivity — 원장 이벤트 집계', () => {
-  const ev = [
-    { ev: 'open', src: 'random', logAt: '2026-10-20T00:01:00Z' },
-    { ev: 'open', src: 'random', logAt: '2026-10-20T00:01:01Z' },
-    { ev: 'close', src: 'main', exitType: 'sl', logAt: '2026-10-20T05:10:00Z' },
-    { ev: 'no-cash', src: 'main', logAt: '2026-10-20T06:00:40Z' },
-    { ev: 'open', src: 'main', logAt: '2026-10-18T00:00:00Z' }, // 기간 밖
-  ]
-  it('장부별 진입·청산·현금 부족 건수', () => {
-    expect(paperActivity(ev, T('2026-10-19T12:00:00Z'))).toEqual({
-      random: { open: 2, close: 0, noCash: 0, noFill: 0, stale: 0 },
-      main: { open: 0, close: 1, noCash: 1, noFill: 0, stale: 0 },
-    })
+describe('trendFlag — 추세 보유 장부의 오늘 처리 여부', () => {
+  const D = 20820, at = (h, m = 0) => D * 86400_000 + (h * 60 + m) * 60_000 // D일 h시(UTC)
+  const st = (day, btc = day - 1, eth = day - 1) => ({ equity: [{ day }], signals: { 'KRW-BTC': { day: btc }, 'KRW-ETH': { day: eth } } })
+  it('09:40 KST 전에는 어제 처리분이면 정상, 그 뒤에는 이상', () => {
+    expect(trendFlag(st(D - 1), at(0, 39)).ok).toBe(true)
+    expect(trendFlag(st(D - 1), at(0, 41)).ok).toBe(false)
+    expect(trendFlag(st(D), at(0, 41)).ok).toBe(true)
+  })
+  it('한 코인만 밀려도 짚고, 장부가 없으면 시작 전이라고 알린다', () => {
+    expect(trendFlag(st(D, D - 1, D - 2), at(5)).text).toContain('KRW-ETH')
+    expect(trendFlag(null, at(5))).toMatchObject({ ok: false })
   })
 })
 

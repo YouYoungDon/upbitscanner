@@ -13,7 +13,6 @@ import { ensureCgData } from '../lib/cg-data.mjs'
 import { scorePersistence } from '../lib/persistence.mjs'
 import { btcRegime, regimeLabel } from '../lib/regime.mjs'
 import { sendTelegram } from '../lib/notify.mjs'
-import { triggerPaper } from '../lib/paper-trigger.mjs'
 import { randomUniverse } from '../lib/paper-random.mjs'
 import { ensureKimchi, premiumBand, splitPremiumHot, premiumHotList } from '../lib/kimchi.mjs'
 import { selectPremiumAlerts, formatPremiumAlert } from '../lib/premium-alert.mjs'
@@ -206,7 +205,7 @@ async function main() {
   entry.kimchi = { btcPremium: kimchi.btcPremium, band: premiumBand(kimchi.btcPremium), usdtKrw: kimchi.usdtKrw, coverage: kimchi.coverage,
     hot: premiumHotList(kimchi, nameOf) } // 전 종목 국내 과열 목록(대시보드 카드)
   entry.premiumHot = premiumHot // 매수 조건은 맞았지만 국내 과열로 빠진 코인
-  // 무작위 대조 장부(paper-trade 'random')의 후보 — 메인 픽이 될 수 있었던 종목. 점수·알림과 무관한 기록 필드.
+  // 무작위 대조(종료된 장부)의 후보 — 메인 픽이 될 수 있었던 종목. 점수·알림과 무관한 기록 필드.
   entry.universe = randomUniverse({ markets: Object.keys(candleMap), tradePrice, warnOf, kimchi })
   if (kimchi.reason) entry.kimchi.reason = kimchi.reason
   entry.funding = { medianRate: funding.medianRate, coverage: funding.coverage }
@@ -229,7 +228,6 @@ async function main() {
     appendScan(entry)
     scanNum = fresh.totalScans
   })
-  triggerPaper({ reason: 'main' }) // 모의매매 진입을 스캔 직후 바로(기다리지 않음)
 
   console.log(`스캔 #${scanNum} 완료 — 매수 ${buy.length} / 매도 ${sell.length}`)
   if (premiumHot.length) console.log('🇰🇷 국내 과열 제외:', premiumHot.map((b) => `${b.korean_name}(BTC+${(b.kimchi.rel * 100).toFixed(1)}%p)`).join(', '))

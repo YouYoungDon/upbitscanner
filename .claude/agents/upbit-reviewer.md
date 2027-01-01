@@ -26,19 +26,19 @@ git diff BASE..HEAD -- lib scripts server public __tests__ .claude
 
 ## 이 저장소에서 반드시 보는 것
 
-- **11-05까지 고정된 실험 규칙.** `lib/paper.mjs`의 `PAPER` 상수와 체결·청산 함수(`vwapFill`·`scanExit`·`stopFill`·`entryHourExit`·`closePosition`·`exitRule`)의 동작이 바뀌면 Critical이다.
-  `PAPER`가 바뀌면 `paper-trade`가 `modelChanges`를 남기고 한 통계에 두 규칙이 섞인다.
+- **고정된 실험 규칙.** `lib/trend-hold.mjs`의 `TREND`(규칙·판정 기준)와 `lib/base-watch.mjs`의 `WATCH`는 2027-01-02 시작 뒤 바뀌면 Critical이다.
+  종료된 장부의 보고서가 쓰는 `lib/paper.mjs`의 `PAPER` 상수와 체결·청산 함수(`vwapFill`·`scanExit`·`stopFill`·`entryHourExit`·`closePosition`·`exitRule`)의 동작이 바뀌어도 Critical이다(`vwapFill`은 새 장부도 쓴다).
 - **스캐너 점수·픽·알림 불변.** `scripts/monitor.mjs`·`momentum-scan.mjs`·`lib/signals.mjs`·`lib/buy-modifiers.mjs`의 점수 경로가 바뀌었으면 의도된 변경인지 문서와 대조한다. 신호는 18개월 재생 측정으로만 넣고 뺀다(`scripts/research/signal-ablation/`).
 - **통계 정확성.** 판정은 진입일 군집 t(`clusteredT`), 같은 기간 시장 대비(`baselineReturn`, UTC 일 = 09:00 KST 경계), 왕복 비용 0.3%, 전/후반 분할이다.
   특히 볼 것: 결과가 아직 안 나온 표본(진행 중)을 섞어 생기는 **우측 절단 편향**, 보유 구간과 시장 구간의 어긋남, 표본 기간 혼합(10-08 신호 정리 전후, 체결 모델 v1/v2).
 - **장애 내성.** 업비트·바이낸스 API 실패, 파일 없음·깨짐, 빈 목록에서 스캔·장부 실행이 죽지 않는가. 장부 파일이 깨지면 덮어쓰지 않고 멈춰야 한다.
-- **동시 실행.** 스캔 직후 모의매매(`lib/paper-trigger.mjs`)와 매시 :10 실행이 겹친다 — 잠금(`withLock`) 밖에서 장부를 쓰는지.
+- **동시 실행.** 추세 보유는 하루 세 번(09:05·09:35·12:35) 실행된다 — 같은 날 두 번 매매하지 않는지, 잠금(`withLock`) 밖에서 장부를 쓰는지.
 - **Windows 운영.** 작업 스케줄러(S4U, 창 없음), PowerShell 5.1 호환(설치 스크립트는 ASCII만), 경로 구분자.
 
 ## 실행해도 되는 것 / 안 되는 것
 
-- 해도 된다: `git show`·`git diff`·`git log`, `npx vitest run`, `node scripts/research/paper-report.mjs`(읽기 전용, 공개 API 호출), `node scripts/daily-check.mjs`.
-- **하면 안 된다:** 작업 트리·인덱스·HEAD 변경, `data/` 쓰기, 데이터를 쓰는 스크립트 실행(`scripts/monitor.mjs`·`momentum-scan.mjs`·`paper-trade.mjs`·`scorecard.mjs`·`weekly-analysis.mjs`·`trend-journal.mjs`), 작업 스케줄러·프로세스 조작.
+- 해도 된다: `git show`·`git diff`·`git log`, `npx vitest run`, `node scripts/research/paper-report.mjs`(읽기 전용, 공개 API 호출), `node scripts/research/trend-report.mjs`, `node scripts/daily-check.mjs`.
+- **하면 안 된다:** 작업 트리·인덱스·HEAD 변경, `data/` 쓰기, 데이터를 쓰는 스크립트 실행(`scripts/monitor.mjs`·`momentum-scan.mjs`·`trend-hold.mjs`·`scorecard.mjs`·`weekly-analysis.mjs`·`trend-journal.mjs`), 작업 스케줄러·프로세스 조작.
   다른 리비전이 필요하면 임시 폴더에 `git worktree add`로 따로 꺼낸다.
 
 ## 판단 원칙

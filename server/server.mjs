@@ -11,7 +11,8 @@ import { analyzeMarket } from '../lib/analyze.mjs'
 import { buildResults, buildInsights, buildVerify, buildHistory, buildScans, findScanByTimestamp, buildMomentum, buildRecommendations, buildScorecard } from './api.mjs'
 import { createScanRunner } from './scan-job.mjs'
 import { readArchive, coinHistory, ARCHIVE } from '../lib/archive.mjs'
-import { loadPaperView } from '../lib/paper-summary.mjs'
+import { loadTrendView } from '../lib/trend-hold.mjs'
+import { readWatchRecords, watchSummary } from '../lib/base-watch.mjs'
 import { readPositions, evalPositions, validatePosition, upsertPosition, deletePosition, writePositions } from '../lib/positions.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -68,7 +69,7 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, buildScorecard(await readJson('scorecard.json', { episodes: [] })))
     }
     if (p === '/api/paper') {
-      return sendJson(res, 200, await loadPaperView({ readJson, getTicker, listedMarkets: async () => (await cachedMarkets()).map((m) => m.market) }))
+      return sendJson(res, 200, await loadTrendView({ readJson, getTicker, readWatch: async () => watchSummary(await readWatchRecords()) }))
     }
     if (p === '/api/positions' && req.method === 'GET') {
       const positions = readPositions()

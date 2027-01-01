@@ -47,8 +47,8 @@ describe('guard hook — data/ 파일 수정 차단', () => {
 
 describe('guard hook — 스케줄러·데몬 스크립트 수동 실행 차단', () => {
   it('스캔·모의매매·주간분석·스코어카드·추세 일지·봇·뉴스를 막는다', () => {
-    blocks(['npm run scan', 'npm run momentum', 'npm run paper', 'npm run weekly', 'npm run bot', 'npm run dashboard', 'npm --prefix . run scan',
-      'node scripts/monitor.mjs', 'node scripts/paper-trade.mjs --after-scan main', 'node "C:/w/scripts/momentum-scan.mjs"',
+    blocks(['npm run scan', 'npm run momentum', 'npm run weekly', 'npm run bot', 'npm run dashboard', 'npm --prefix . run scan',
+      'node scripts/monitor.mjs', 'node scripts/trend-hold.mjs', 'node scripts/trend-hold.mjs --dry; node scripts/trend-hold.mjs', 'node scripts/monitor.mjs --dry', 'node "C:/w/scripts/momentum-scan.mjs"',
       'node scripts/trend-journal.mjs', 'node scripts/telegram-bot.mjs', 'node scripts/news-watch.mjs', 'node -r x scripts/monitor.mjs',
       'node scripts/run-logged.mjs UpbitMonitor scripts/monitor.mjs'])
   })
@@ -61,7 +61,7 @@ describe('guard hook — 스케줄러·데몬 스크립트 수동 실행 차단'
   })
   it('읽기 전용 보고서는 통과', () => {
     passes(['npm run paper:report', 'node scripts/research/paper-report.mjs', 'node scripts/daily-check.mjs',
-      'npx vitest run __tests__/paper.test.mjs', 'node --check scripts/paper-trade.mjs', 'npm test'])
+      'npx vitest run __tests__/paper.test.mjs', 'node --check scripts/trend-hold.mjs', 'node scripts/trend-hold.mjs --dry', 'npm run trend:report', 'npm test'])
   })
 })
 

@@ -216,54 +216,22 @@ describe('모의매매 명령', () => {
     expect(parseCommand('/모의매매')).toEqual({ cmd: 'paper', arg: '' })
     expect(parseCommand('paper')).toEqual({ cmd: 'paper', arg: '' })
   })
-  it('formatPaper: XL 장부 이름표', () => {
-    const t = formatPaper({ books: { main_xl: { equity: 10_000_000, ret: 0, open: [], summary: { n: 0 }, closed: [] } } })
-    expect(t).toContain('메인 1천만')
+  it('formatPaper: 세 장부의 평가금·수익률·낙폭과 코인별 보유 상태', () => {
+    const b = (ret) => ({ equity: 10_000_000 * (1 + ret), ret, mdd: 0.05 })
+    const t = formatPaper({ day: 12, evalDays: 365, books: { trend: b(0.1), hold: b(-0.2), half: b(-0.1) }, coins: [
+      { market: 'KRW-BTC', holding: true, ret: 0.03, signal: { close: 70_000_000, ema: 69_000_000 } },
+      { market: 'KRW-ETH', holding: false, ret: null, signal: null }] })
+    expect(t).toContain('12일째 / 365일')
+    expect(t).toContain('<b>추세 보유</b> 11,000,000원 (+10.00%) · 최대 낙폭 -5.0%')
+    expect(t).toContain('계속 보유 8,000,000원 (-20.00%)')
+    expect(t).toContain('BTC: 보유 +3.00%')
+    expect(t).toContain('ETH: 현금')
   })
-  it('formatPaper: random 장부는 "무작위 대조"', () => {
-    const t = formatPaper({ books: { random: { equity: 500000, ret: 0, open: [], summary: { n: 0 }, closed: [] } } })
-    expect(t).toContain('무작위 대조')
-  })
-  it('formatPaper: 장부별 평가금·수익률·시장 대비·보유·손절 근접·최근 청산', () => {
-    const view = {
-      lastRun: '2026-10-19T11:10:01Z',
-      books: {
-        main: { equity: 474290, ret: -0.0514, market: -0.04, vsMarket: -0.0114, open: [
-          { name: '헤데라', ret: -0.11, toStop: -0.01 }, { name: '솔라나', ret: 0.02, toStop: -0.13 } ],
-          summary: { n: 22, win: 0.36, pnl: -40000 }, closed: [{ name: '애니메코인', exitType: 'tp', net: 0.12, exitAt: 1792000000000 }] },
-        momentum: { equity: 494294, ret: -0.0114, market: -0.04, open: [], summary: { n: 0 }, closed: [] },
-      },
-    }
-    const t = formatPaper(view)
-    expect(t).toContain('메인')
-    expect(t).toContain('474,290')
-    expect(t).toContain('-5.14%')
-    expect(t).toContain('시장 대비 -1.14%p(어제 마감)')
-    expect(t).toContain('헤데라') // 손절선 2% 안쪽 경고
-    expect(t).not.toMatch(/⚠️[^\n]*솔라나/)
-    expect(t).toContain('애니메코인')
-    expect(t).toContain('모멘텀')
-  })
-  it('formatPaper: 현재가를 못 받았으면 그렇다고 알린다', () => {
-    const t = formatPaper({ pricesMissing: true, books: { main: { equity: 500000, ret: 0, market: null, vsMarket: null, open: [{ name: 'X', ret: null, toStop: null }], summary: { n: 0 }, closed: [] } } })
-    expect(t).toContain('현재가 조회 실패')
-  })
-  it('formatPaper: 데이터 없으면 안내', () => {
-    expect(formatPaper(null)).toContain('없')
-    expect(formatPaper({ empty: true })).toContain('없')
+  it('formatPaper: 시작 전이면 안내', () => {
+    expect(formatPaper({ empty: true })).toContain('아직 시작되지 않았습니다')
+    expect(formatPaper(null)).toContain('아직 시작되지 않았습니다')
   })
   it('도움말에 모의 명령이 있다', () => {
     expect(formatHelp()).toContain('/모의')
-  })
-})
-
-describe('formatPaper — 텔레그램 4096자 제한(XL 장부 10-22~)', () => {
-  it('손절선 2% 안쪽은 장부당 5개까지만, 나머지는 "외 N건"', () => {
-    const open = Array.from({ length: 40 }, (_, i) => ({ name: `코인${i}`, ret: -0.1, toStop: -0.01 }))
-    const books = Object.fromEntries(['main', 'momentum', 'random', 'main_xl', 'momentum_xl', 'random_xl'].map((k) => [k, { equity: 1, ret: 0, open, summary: { n: 0 }, closed: [] }]))
-    const t = formatPaper({ books })
-    expect(t).toContain('외 35건')
-    expect(t).not.toContain('코인5,')
-    expect(t.length).toBeLessThan(4096)
   })
 })

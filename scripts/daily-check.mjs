@@ -5,8 +5,9 @@ import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { DATA_DIR } from '../lib/store.mjs'
-import { scanSlots, newsEvents, taskFlags, paperActivity, monitorTimestamps } from '../lib/daily-check.mjs'
+import { scanSlots, newsEvents, taskFlags, trendFlag, monitorTimestamps } from '../lib/daily-check.mjs'
 import { archiveTimestamps } from '../lib/archive.mjs'
+import { evaluateTrend } from '../lib/trend-hold.mjs'
 import { freezeNotice } from '../lib/weekly.mjs'
 
 const HOURS = Number(process.argv[2]) || 24
@@ -65,17 +66,16 @@ section('뉴스 데몬', () => {
   console.log(`- 마지막 사이클 ${age == null ? '-' : `${age.toFixed(0)}분 전`}${age != null && age > 10 ? ' ❌ 10분 넘게 멈춤' : ''} · 지금 실패 중인 소스 ${Object.keys(st.sourceFail || {}).join(', ') || '없음'}`)
 })
 
-section('모의매매', () => {
-  const st = readJson('paper-trades.json')
-  const ageMin = (now - Date.parse(st.lastRun)) / 60_000
-  const eq = st.equity.at(-1) || {}
-  console.log(`- 마지막 실행 ${kst(Date.parse(st.lastRun))} (${ageMin.toFixed(0)}분 전${ageMin > 75 ? ' ❌ 매시 :10 실행이 밀림' : ''}) · 체결 모델 v${st.fillModel} · 모델 변경 기록 ${st.modelChanges?.length ?? 0}건`)
-  const lines = readFileSync(join(DATA_DIR, 'paper-trades-log.jsonl'), 'utf8').trim().split('\n')
-  const act = paperActivity(lines.map((l) => { try { return JSON.parse(l) } catch { return null } }), since)
-  for (const [src, b] of Object.entries(st.books)) {
-    const a = act[src] || { open: 0, close: 0, noCash: 0, noFill: 0, stale: 0 }
-    const start = b.startCash ?? st.params?.START_CASH ?? 500000
-    console.log(`- ${src}: 평가 ${(eq[src] ?? 0).toLocaleString('ko-KR')}원 (${(((eq[src] ?? start) / start - 1) * 100).toFixed(2)}%) · 보유 ${b.open.length} · 현금 ${Math.round(b.cash).toLocaleString('ko-KR')}원 · ` +
-      `지난 ${HOURS}시간 진입 ${a.open} · 청산 ${a.close} · 현금 부족 ${a.noCash}${a.noFill ? ` · 체결 실패 ${a.noFill}` : ''}${a.stale ? ` · 묵은 스캔 ${a.stale}` : ''}`)
-  }
+section('추세 보유 모의매매 (매일 09:05)', () => {
+  const p = join(DATA_DIR, 'trend-hold.json')
+  const st = existsSync(p) ? readJson('trend-hold.json') : null
+  const f = trendFlag(st, now)
+  console.log(`- ${f.ok ? '✅' : '❌'} ${f.text}`)
+  if (!st) return
+  const e = evaluateTrend(st), q = st.equity.at(-1), w = (v) => `${v.toLocaleString('ko-KR')}원`
+  console.log(`- ${e.day}일째 · 추세 ${w(q.trend)} · 계속 보유 ${w(q.hold)} · 절반 보유 ${w(q.half)} · 지난 ${HOURS}시간 매매 ${st.trades.filter((t) => t.at >= since).length}건 · 놓친 구간 ${st.missed.length}건`)
+  const wp = join(DATA_DIR, 'base-watch.jsonl')
+  const last = existsSync(wp) ? JSON.parse(readFileSync(wp, 'utf8').trim().split('\n').at(-1)) : null
+  const fresh = last?.day === st.equity.at(-1).day - 1
+  console.log(`- ${fresh && last.complete ? '✅' : '⚠️'} 바닥 다지기 관찰: ${last ? `대상 ${last.eligible.length}종목 · 새 기록 ${last.hits.length}건${last.complete ? '' : ' · 불완전'}${fresh ? '' : ' · 오늘 기록 없음'}` : '기록 없음'}`)
 })

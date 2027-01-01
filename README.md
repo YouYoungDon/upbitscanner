@@ -32,15 +32,15 @@ npm run momentum            # 모멘텀 스캔 1회
 npm run analyze -- KRW-BTC  # 개별 종목 분석
 npm run weekly -- --force   # 주간 분석 강제 실행
 npm run scorecard           # 픽 스코어카드 채점
-npm run paper               # 모의매매 1회 (손절·익절 확인 → 새 스캔 진입 → 평가금 기록)
-npm run paper:report        # 모의매매 판정 리포트 (체결 모델별로 나눠 출력)
+npm run trend:report        # 추세 보유 모의매매 · 바닥 다지기 관찰 보고
+npm run paper:report        # 스캐너 픽 판정 · 사전 등록 필터 · 종료된 장부 기록
 npm run bot                 # 텔레그램 봇 (상주)
 npm run dashboard           # 로컬 대시보드 http://127.0.0.1:8787
 npm test                    # 전체 테스트 (Vitest)
 ```
 
 > 수동 스캔은 정시(xx:00·02·10·17) 근처를 피한다 — 같은 로그를 동시에 쓰면 경합이 생길 수 있다.
-> 검증용 수동 스캔에서 모의매매 진입을 끄려면 `PAPER_TRIGGER=0`.
+> 추세 보유 계산을 미리 보려면 `node scripts/trend-hold.mjs --dry`(파일을 쓰지 않는다).
 
 ## 자동화 (Windows 작업 스케줄러)
 
@@ -58,7 +58,7 @@ Get-ScheduledTask -TaskName 'Upbit*'
 | `UpbitMonitor` | 3시간마다 xx:00 | 반등 스캔 + 알림 + 거래소 이벤트·김치 프리미엄 |
 | `UpbitMomentum` | 3시간마다 xx:02 | 모멘텀 스캔 |
 | `UpbitTrend` | 3시간마다 xx:17 | `data/analysis-journal.md`에 추이 기록 |
-| `UpbitPaper` | 매시 :10 | 모의매매 (스캔 직후에도 자동 실행) |
+| `UpbitTrendHold` | 매일 09:05 (재시도 09:35·12:35) | 추세 보유 모의매매 + 바닥 다지기 관찰 |
 | `UpbitScorecard` | 매일 09:10 | 픽 스코어카드 채점 |
 | `UpbitWeekly_Sun` | 일요일 22:00 | 주간 적중률 + 가중치 갱신 |
 | `UpbitTelegramBot` · `UpbitNewsWatch` · `UpbitDashboard` | 부팅 시 + 5분 감시 | 상주 데몬 — 죽으면 5분 안에 다시 켜진다 |
@@ -80,23 +80,24 @@ Get-ScheduledTask -TaskName 'Upbit*'
 | 스킬 `/daily-check [시간]` | "오늘 점검해" 또는 `/daily-check 72` | `node scripts/daily-check.mjs`(읽기 전용) 결과를 정상 기준과 대조해 이상만 보고 — 작업 9개, 절전·재시작, 스캔 슬롯 누락·소요, 뉴스 소스 중단, 모의매매 3장부 |
 | 에이전트 `upbit-reviewer` | "upbit-reviewer로 독립 리뷰해" 또는 `@agent-upbit-reviewer` | `/code-review` 다음 단계의 독립 리뷰(Opus, 읽기 전용). 고정 실험 규칙·통계 편향·장애 내성을 저장소 기준으로 본다 |
 
-## 모의매매 (페이퍼 트레이딩, 2026-10-08~)
+## 모의매매: BTC·ETH 추세 보유 (2027-01-02~)
 
-돈을 쓰지 않고 스캐너 픽을 **실제 호가로 가상 체결**해 "기계적으로 따라 사면 얼마 남나"를 기록한다.
-18개월 재생에서 메인 픽 추종은 절대 수익이 음수였다 — 실전 자동매매 전에 이 기록으로 먼저 판정한다.
+실제 주문 없이 호가로 가상 체결한다. 어제 확정 종가(09:00 KST 마감)가 EMA50보다 높으면 보유, 아니면 현금이다.
+BTC와 ETH를 반씩 나눠 따로 판단하고 손절·익절은 없다.
 
-- 장부 3개: `main`(반등 매수, 저유동성 제외) · `momentum`(추세지속) · `random`(무작위 대조, 10-19~). 각 50만 원, 건당 5만 원, 최대 10건, 스캔당 상위 3개
-- **1천만 XL 장부 3개(10-22~)**: `main_xl` · `momentum_xl` · `random_xl`. 각 1,000만 원, 건당 5만 원(체결 비용 조건 동일), 최대 199건, 스캔당 제한 없음 —
-  자리가 차서 못 사는 일 없이 스캐너 픽을 사실상 전부 산다. `random_xl`은 같은 스캔에서 `main_xl`이 산 개수만큼 무작위로 산다.
-  한 실행에서 기존 3장부를 먼저 처리한 뒤 XL을 처리한다(기존 장부의 진입 시각 보호). 정의는 `lib/paper-books.mjs`, 설계 `docs/superpowers/specs/2026-10-22-paper-xl-books-design.md`
-- `random`은 메인 스캔과 같은 시각에 메인 픽이 될 수 있었던 종목(거래대금 5억↑, 경고·국내 과열 제외 — monitor가 스캔 기록 `universe`에 남긴다) 중
-  스캔 시각으로 시드한 무작위 3개를 메인과 같은 규칙으로 산다. "메인 − 무작위"가 같은 규칙·비용에서 고르는 실력이다
-- **진입은 스캔이 로그를 저장한 직후**(`lib/paper-trigger.mjs`) 그 순간의 호가창 VWAP. 3시간 넘은 스캔은 사지 않는다
-- **청산은 매시 :10**: 진입 이후 1시간봉 고저로 손절·익절 판정(거래소에 주문을 걸어 둔 것과 같은 효과)
-- 체결 모델 v2(10-15~): 업비트 호가 단위 반영, 봉 안 손절은 1분봉 첫 터치 분의 종가·시가와 손절가 중 낮은 값,
-  진입한 시간의 남은 분도 1분봉 확인, 같은 봉 손절·익절 동시 터치는 손절, 손절 슬리피지 0.2%, 수수료 0.05%×2.
-  규칙은 포지션을 산 때의 모델(`fillModel`)을 따르고 변경 기록은 `modelChanges`. **11-05 점검까지 규칙 고정**
-- 보기: 대시보드 🧪 모의매매 메뉴, 텔레그램 `모의`, `npm run paper:report`
+- 장부 3개, 각 1,000만 원: `trend`(위 규칙) · `hold`(계속 보유) · `half`(절반만 보유)
+- **365일째에 한 번 판정한다.** 통과: 낙폭이 `hold`의 0.75배 이하이고, 수익이 `half`보다 높고, 0%보다도 높음.
+  실패: 낙폭이 `hold` 이상이거나 수익이 `half`보다 10%p 넘게 낮음. 그 외는 730일까지 한 번 연장한다.
+  **규칙과 기준은 시작한 뒤 바꾸지 않는다.** 통과해도 증명이 아니라 소액 실전을 논의할 자격이다
+- **바닥 다지기 관찰**: 조건에 맞는 알트를 매일 기록만 한다. 과거 데이터에서는 이후 상승으로 이어지지 않아 매수 신호로 쓰지 않는다
+- 보기: 대시보드 🧪 모의매매, 텔레그램 `모의`, `npm run trend:report`
+- 데이터: `data/trend-hold.json` · `data/base-watch.jsonl` (git에 올리지 않는다)
+- 설계와 근거: `docs/superpowers/specs/2027-01-01-trend-hold-design.md`, 측정 `scripts/research/redesign/README.md`
+
+## 스캐너 픽 판정 (2026-10-08~)
+
+스캐너 픽을 따라 사던 장부 6개는 2027-01-01에 끝냈다. 기록은 이 PC의 `data/archive/paper-2026/`에만 있다(git 이력에는 2026-10-19까지의 사본만 있다).
+
 - **판정은 장부가 아니라 스코어카드로 한다(10-19 결정).** 장부는 자금이 묶여 표본이 작다(10-19: 진입일 10일, 필요 약 257일).
   `npm run paper:report` 맨 위 "판정" 섹션: 10-08 이후 메인 픽 전부의 손절·익절 규칙 수익 − 같은 기간 시장 − 비용을 진입일 t로 본다(`lib/verdict.mjs`).
   - 사전 등록한 3단 판정 — **통과**: t≥2 · 전/후반 모두 양(+) · 점수 상위 1/3 > 하위 1/3 → 소액 실전 논의 /
@@ -112,8 +113,6 @@ Get-ScheduledTask -TaskName 'Upbit*'
   11-29~2027-03-31 진입으로만 판정한다(리포트 "사전 등록 필터" 줄). 통과하려면 쉬는 효과(일반·겹침 보정 t 모두 ≥ 2)와 함께
   수축이 아닐 때 들어간 건이 실제로 벌어야 한다(들어간 진입일 20일 이상). 마감까지 미결이면 접는다.
   설계: `docs/superpowers/specs/2026-11-28-regime-filter-design.md`.
-- 데이터: `data/paper-trades.json`(장부·평가금 시계열) + `data/paper-trades-log.jsonl`(진입·청산 원장, 추가 전용).
-  둘 다 git 추적. 장부 파일이 깨지면 덮어쓰지 않고 멈춘다
 
 ## 텔레그램 봇
 
@@ -126,7 +125,7 @@ Get-ScheduledTask -TaskName 'Upbit*'
 | `코인 <심볼>` · `c <심볼>` | 코인 분석 (예: `c SOL`, `코인 솔라나`) |
 | `status` · `s` | 시장 요약 |
 | `전략` · `포지션` · `스코어카드` | 조용한 바닥 전략 성적 · 보유 포지션 · 픽 성과 |
-| `모의` | 모의매매 장부 현황(평가금·시장 대비·손절선 근접·최근 청산) |
+| `모의` | 추세 보유 장부 현황(평가금·낙폭·코인별 상태) · 바닥 다지기 관찰 |
 | `help` | 명령 목록 |
 
 ## 뉴스·공지 데몬 (`scripts/news-watch.mjs`)
@@ -146,16 +145,17 @@ Get-ScheduledTask -TaskName 'Upbit*'
 | `lib/smc-signals.mjs` | 유동성 스윕 / V-Bottom |
 | `lib/kimchi.mjs` · `lib/funding.mjs` · `lib/structural-risk.mjs` · `lib/exchange-events.mjs` | 코인 네이티브 신호·방어 |
 | `lib/scan-universe.mjs` | 스캔 대상(거래대금 1억↑, 마켓 목록 재시도 약 42초·60초 한도) |
-| `lib/paper.mjs` · `lib/paper-summary.mjs` · `lib/paper-trigger.mjs` | 모의매매 체결 모델 · 집계/화면 묶음 · 스캔 직후 실행 |
+| `lib/trend-hold.mjs` · `lib/base-watch.mjs` | 추세 보유 장부·판정 · 바닥 다지기 관찰 |
+| `lib/paper.mjs` · `lib/paper-books.mjs` · `lib/paper-summary.mjs` | 호가 체결 모델 · 종료된 장부 정의·집계 |
 | `lib/paper-random.mjs` · `lib/verdict.mjs` | 무작위 대조 장부(후보·시드 셔플) · 11-05 판정(스코어카드 지표·검정력·실체결 차이) |
 | `lib/news/` | 뉴스 소스·매칭·분류·라우팅 |
 | `lib/store.mjs` | JSON 읽기/쓰기(원자적) + 파일 잠금 + 롤링/기간 보관 |
 | `scripts/monitor.mjs` · `scripts/momentum-scan.mjs` | 스캐너 |
-| `scripts/paper-trade.mjs` · `scripts/scorecard.mjs` · `scripts/weekly-analysis.mjs` · `scripts/trend-journal.mjs` | 배치 작업 |
+| `scripts/trend-hold.mjs` · `scripts/scorecard.mjs` · `scripts/weekly-analysis.mjs` · `scripts/trend-journal.mjs` | 배치 작업 |
 | `scripts/telegram-bot.mjs` · `scripts/news-watch.mjs` · `server/server.mjs` | 상주 데몬 |
 | `scripts/run-logged.mjs` | 작업 실행기(창 없이, 로그 이어 붙이기, 종료 코드 전달) |
 | `scripts/install-scheduler.ps1` | 작업 등록/제거 + 전원 설정 (PS 5.1 호환을 위해 ASCII만) |
-| `scripts/research/` | 재생 측정 도구(signal-ablation · accumulation · news · risk · paper-report) |
+| `scripts/research/` | 재생 측정 도구(signal-ablation · accumulation · news · risk · paper-report · trend-report · redesign) |
 
 ## 스캔 흐름 (monitor)
 
@@ -227,7 +227,7 @@ Tailwind + DaisyUI(CDN), 빌드 없음. 모든 배지에 마우스를 올리면 
 | 🔍 개별분석 | 코인 검색 → 캔들/라인 차트(일/4h/1h) + 지표 + 캔들 모양 + 종합 점수 |
 | 📊 기록·검증 | 적중률(전체·+1/+3/+7일), 신호별 적중률·가중치, 주간 요약, 스캔 기록 드릴다운 |
 | 🎯 스코어카드 | 픽 에피소드 +1/+3/+7일 확정 종가·MFE·시장 대비·비용 차감·MDD, 코인별 표 |
-| 🧪 모의매매 | 장부 카드(메인·모멘텀·무작위 대조), 평가금 곡선, 보유 중(실시간·기본은 손절선 가까운 순), 종료 거래(계속 들고 있었다면·청산 판단). 두 표 모두 열 이름을 누르면 정렬(내림 → 오름 → 해제) |
+| 🧪 모의매매 | 추세 보유·계속 보유·절반 보유 카드, 코인별 상태(EMA50과의 차이), 평가금 추이, 매매 기록, 바닥 다지기 관찰 |
 
 ## 환경변수 (`.env`, gitignore)
 

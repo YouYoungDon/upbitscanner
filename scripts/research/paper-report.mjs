@@ -8,7 +8,7 @@ import { maxDrawdown } from '../../lib/perf-metrics.mjs'
 import { summarizeTrades } from '../../lib/paper-summary.mjs'
 import { baselineReturn } from '../../lib/market-baseline.mjs'
 import { PAPER } from '../../lib/paper.mjs'
-import { XL } from '../../lib/paper-books.mjs'
+import { XL, PAPER_ARCHIVE } from '../../lib/paper-books.mjs'
 import { VERDICT, ruleRows, decide, power, idealExit, fillGap, costFrom, vsRandom, SCORE_HYPOTHESIS, scoreRankDiff, REGIME_FILTER, regimeFilterRows, decideRegimeFilter, regimeFilterFinal, regimeFilterDeadlineDay } from '../../lib/verdict.mjs'
 import { archiveRegimeLabels } from '../../lib/archive.mjs'
 import { WEIGHTS_FREEZE } from '../../lib/weekly.mjs'
@@ -20,11 +20,11 @@ const utcDay = (ms) => Math.floor(ms / DAY)
 const pct = (v, d = 2) => (v == null || !Number.isFinite(v) ? '-' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%`)
 const tStr = (r) => (r.t == null ? '-' : r.t.toFixed(2))
 
-const st = await readJson('paper-trades.json', null)
-if (!st) { console.log('data/paper-trades.json 없음 — 모의매매가 아직 돌지 않았습니다.'); process.exit(0) }
+const st = await readJson(`${PAPER_ARCHIVE}/paper-trades.json`, null)
+if (!st) { console.log(`data/${PAPER_ARCHIVE}/paper-trades.json 없음`); process.exit(0) }
 const daily = (await readJson('market-baseline.json', { daily: {} })).daily || {}
 
-console.log(`모의매매 시작 ${st.startedAt} · 마지막 실행 ${st.lastRun}`)
+console.log(`[종료된 모의매매 기록] 시작 ${st.startedAt} · 마지막 실행 ${st.lastRun}`)
 console.log(`규칙: 장부별 ${PAPER.START_CASH.toLocaleString()}원, 건당 ${PAPER.POSITION_KRW.toLocaleString()}원, 최대 ${PAPER.MAX_OPEN}건, 스캔당 ${PAPER.MAX_PER_SCAN}건(1천만 XL 장부: ${XL.startCash.toLocaleString()}원·최대 ${XL.maxOpen}건·스캔당 ${XL.maxPerScan}건), 수수료 ${PAPER.FEE * 100}%×2, 손절 슬리피지 ${PAPER.STOP_SLIP * 100}%`)
 
 // ── 판정(스코어카드 기반, 설계 docs/superpowers/specs/2026-10-19-paper-verdict-design.md) ──
@@ -148,7 +148,7 @@ for (const [src, book] of Object.entries(st.books)) {
     console.log(`  평가금 ${eq.at(-1).toLocaleString()}원 (${pct(eq.at(-1) / (book.startCash ?? PAPER.START_CASH) - 1)}) · 시간별 평가 MDD ${pct(maxDrawdown(rets).mdd)}`)
   }
   // 같은 기간 시장(동일가중) 누적 — 장부 전체를 시장과 비교
-  const d0 = utcDay(new Date(book.startedAt ?? st.startedAt).getTime()), d1 = utcDay(Date.now()) - 1 // 나중에 생긴 장부는 자기 시작일부터
+  const d0 = utcDay(new Date(book.startedAt ?? st.startedAt).getTime()), d1 = utcDay(Date.parse(st.lastRun)) - 1 // 장부가 멈춘 날까지만. 나중에 생긴 장부는 자기 시작일부터
   const m = d1 > d0 ? baselineReturn(daily, d0, d1 - d0) : null
   if (m != null) console.log(`  같은 기간 시장(KRW 동일가중) ${pct(m)}`)
 }

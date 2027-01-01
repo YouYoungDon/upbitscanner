@@ -40,8 +40,9 @@ export function segments(c) {
     .filter(Boolean)
 }
 
-const SCHED_NPM = /^npm(?:\s+--?[\w-]+(?:=\S+|\s+(?!run\b)[^\s-]\S*)?)*\s+run(?:-script)?\s+(scan|momentum|paper|weekly|scorecard|bot|dashboard)(?![\w:-])/
-const SCHED_NODE = /(^|[\s/\\])scripts[\\/](monitor|momentum-scan|paper-trade|weekly-analysis|scorecard|trend-journal|telegram-bot|news-watch|run-logged|seed-archive)\.mjs\b/
+const SCHED_NPM = /^npm(?:\s+--?[\w-]+(?:=\S+|\s+(?!run\b)[^\s-]\S*)?)*\s+run(?:-script)?\s+(scan|momentum|weekly|scorecard|bot|dashboard)(?![\w:-])/
+const SCHED_NODE = /(^|[\s/\\])scripts[\\/](monitor|momentum-scan|trend-hold|weekly-analysis|scorecard|trend-journal|telegram-bot|news-watch|run-logged|seed-archive)\.mjs\b/
+const DRY_OK = /scripts[\\/]trend-hold\.mjs\s+--dry\s*$/ // 아무것도 쓰지 않는 점검 실행
 const SCHED_REASON = '스캔·모의매매·주간분석·스코어카드·추세 일지·봇·뉴스·대시보드는 작업 스케줄러만 실행한다(정시 로그·장부·텔레그램 폴링과 경합) — 읽기 전용 보고서(paper:report, daily-check, research/)를 쓸 것'
 const WRITE_REASON = 'data/ 파일을 셸로 쓰거나 복사·이동·지우는 건 막혀 있다(장부·로그 수정 금지)'
 
@@ -88,7 +89,7 @@ function checkGit(s) {
 
 function checkSegment(s) {
   if (SCHED_NPM.test(s)) return SCHED_REASON
-  if (/^node(\.exe)?\b/i.test(s) && !/\s--check\b/.test(s) && SCHED_NODE.test(s)) return SCHED_REASON
+  if (/^node(\.exe)?\b/i.test(s) && !/\s--check\b/.test(s) && !DRY_OK.test(s) && SCHED_NODE.test(s)) return SCHED_REASON
   // 리다이렉트 대상(>, >>, 2>, &>) — => >= 같은 연산자는 제외
   for (const m of s.matchAll(/(?:^|[^=<>\-])\d?>>?\|?\s*(\S+)/g)) if (isDataArg(m[1])) return WRITE_REASON
   const tok = s.split(/\s+/)

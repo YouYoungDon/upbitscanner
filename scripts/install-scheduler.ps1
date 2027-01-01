@@ -109,12 +109,13 @@ $scTrigger = New-ScheduledTaskTrigger -Daily -At '09:10'
 Register-ScheduledTask -TaskName 'UpbitScorecard' -Action $scAction -Trigger $scTrigger -Settings $settings -Principal $principal -Force | Out-Null
 Write-Host "registered: UpbitScorecard @ daily 09:10"
 
-# paper trading: hourly xx:10 (checks SL/TP on 1h candles, enters the newest scan picks at live orderbook prices)
-$paper = Join-Path $projectRoot 'scripts\paper-trade.mjs'
-$pAction = New-LoggingAction $paper 'UpbitPaper'
-$pTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(10) -RepetitionInterval (New-TimeSpan -Hours 1)
-Register-ScheduledTask -TaskName 'UpbitPaper' -Action $pAction -Trigger $pTrigger -Settings $settings -Principal $principal -Force | Out-Null
-Write-Host "registered: UpbitPaper @ hourly xx:10"
+# trend-hold paper ledger: daily 09:05 (after the UTC daily candle closes), retries 09:35 and 12:35 do nothing
+# when the day is already processed. Replaced the hourly UpbitPaper task on 2027-01-01.
+$hold = Join-Path $projectRoot 'scripts\trend-hold.mjs'
+$hAction = New-LoggingAction $hold 'UpbitTrendHold'
+$hTrigger = foreach ($t in @('09:05', '09:35', '12:35')) { New-ScheduledTaskTrigger -Daily -At $t }
+Register-ScheduledTask -TaskName 'UpbitTrendHold' -Action $hAction -Trigger $hTrigger -Settings $settings -Principal $principal -Force | Out-Null
+Write-Host "registered: UpbitTrendHold @ daily 09:05 (retries 09:35, 12:35)"
 
 # always-on Telegram bot: starts at boot (answers lookup commands), independent of scan tasks
 $botScript = Join-Path $projectRoot 'scripts\telegram-bot.mjs'

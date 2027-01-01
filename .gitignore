@@ -11,6 +11,9 @@ data/flow-alert-state.json
 data/coingecko-key.json
 data/signal-weights.json
 data/scorecard.json
+data/trend-hold.json
+data/base-watch.jsonl
+data/archive/
 data/event-log.json
 .worktrees/
 data/research/

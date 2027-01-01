@@ -547,138 +547,64 @@ const routes = {
       view.innerHTML = '<div class="alert alert-error">데이터 조회 실패 — 서버 연결을 확인하세요.</div>'
       return
     }
-    const head = '<h2 class="text-2xl font-bold mb-1">🧪 모의매매</h2>'
-    if (d.empty || !d.books) {
-      view.innerHTML = `${head}<div class="alert">아직 모의매매 기록이 없습니다 — 매시 :10 작업(UpbitPaper)이 돌면 표시됩니다.</div>`
-      return
-    }
+    const head = `<h2 class="text-2xl font-bold mb-1">🧪 추세 보유 모의매매</h2>
+      <div class="text-sm opacity-70 mb-4">BTC·ETH를 반씩 나눠, 어제 종가가 EMA50보다 높으면 보유하고 아니면 현금으로 둡니다. 실제 주문은 내지 않습니다.</div>`
     const pc = (v, digits = 1) => v == null ? '<span class="opacity-40">—</span>'
       : `<span class="${v >= 0 ? 'text-success' : 'text-error'}">${v >= 0 ? '+' : ''}${(v * 100).toFixed(digits)}%</span>`
-    const won = (v) => `${v >= 0 ? '+' : ''}${fmt(Math.round(v))}원`
     const kst = (ms) => new Date(ms).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
-    const tTxt = (t) => t == null ? 't —' : `t ${t.toFixed(2)}`
-    const LABEL = { main: '메인 (반등)', momentum: '모멘텀', random: '무작위 대조', main_xl: '메인 1천만', momentum_xl: '모멘텀 1천만', random_xl: '무작위 1천만' }
-    const COLOR = { main: '#8b6cff', momentum: '#26e0a3', random: '#9aa4b8', main_xl: '#c4b1ff', momentum_xl: '#8ff0cf', random_xl: '#d3d9e4' }
-    const P = d.params || {}
-    // 시작 자본이 다른 장부(1천만 XL)는 평가금 곡선을 따로 그린다 — 한 축에 그리면 50만 원 장부가 바닥에 붙는다
-    const baseCash = P.START_CASH ?? 500000 // 설정값이 없는 옛 상태 파일이면 기본 50만 원으로 본다
-    const xlKeys = Object.keys(d.books).filter((k) => (d.books[k].startCash ?? baseCash) !== baseCash)
-    const xl = xlKeys.length ? d.books[xlKeys[0]] : null
-    const baseKeys = Object.keys(d.books).filter((k) => !xlKeys.includes(k))
+    const dayTxt = (day) => new Date(day * 86400000).toISOString().slice(5, 10)
+    const sym = (m) => esc(m.replace('KRW-', ''))
 
-    const card = (src, b) => {
-      const s = b.summary || { n: 0 }
-      return `<div class="card bg-base-200 p-4">
-        <div class="flex items-baseline justify-between gap-2">
-          <h3 class="font-bold text-lg" style="color:${COLOR[src] || 'inherit'}">${esc(LABEL[src] || src)}</h3>
-          <span class="text-xs opacity-60">현금 ${fmt(Math.round(b.cash))}원 · 보유 ${b.open.length}/${b.maxOpen ?? P.MAX_OPEN ?? '-'}건</span>
-        </div>
-        <div class="text-3xl font-bold mt-1">${fmt(Math.round(b.equity))}원 <span class="text-xl">${pc(b.ret, 2)}</span></div>
-        <div class="text-sm mt-1"><span title="시장 기준선은 일 단위라 어제 마감(09:00)까지만 있다 — 장부도 그 시점 평가금으로 비교">같은 기간 시장 ${pc(b.market, 2)} · 시장 대비 ${pc(b.vsMarket, 2)} <span class="opacity-60">(어제 마감 기준)</span></span> · MDD ${pc(b.mdd, 1)}</div>
-        <div class="divider my-2"></div>
-        ${s.n ? `<div class="text-sm leading-6">
-          종료 <b>${s.n}건</b> · 승률 <b>${Math.round(s.win * 100)}%</b> (익절 ${s.byType.tp || 0} · 손절 ${s.byType.sl || 0}${s.byType.time ? ` · 기한 ${s.byType.time}` : ''}) · 실현 손익 <b>${won(s.pnl)}</b><br>
-          거래 평균 ${pc(s.tradeMean, 2)} · <span title="같은 날 진입한 거래를 하나로 묶은 평균. 판정은 이 값과 t로 합니다(|t|≥2일 때만 의미).">진입일 평균 ${pc(s.dayMean, 2)} <span class="opacity-60">(${tTxt(s.dayT)}, ${s.days}일)</span></span><br>
-          시장 대비 초과 ${pc(s.excMean, 2)} <span class="opacity-60">(${tTxt(s.excT)}, ${s.excDays}일)</span>
-        </div>` : '<div class="text-sm opacity-60">아직 종료된 거래가 없습니다.</div>'}
+    const w = d.watch
+    const watchHtml = `<div class="card bg-base-200 p-4">
+        <h3 class="font-bold mb-1">바닥 다지기 관찰 <span class="text-sm font-normal opacity-60">— 매수 신호가 아닙니다. 과거 데이터에서는 이후 상승으로 이어지지 않았고, 새 기록으로 확인 중입니다</span></h3>
+        ${!w ? '<div class="text-sm opacity-60">아직 기록이 없습니다.</div>' : `<div class="overflow-x-auto"><table class="table table-sm">
+          <thead><tr><th>코인</th><th>기록일</th><th>당시 종가</th><th>30일 가격 폭</th><th>180일 고점 대비</th></tr></thead>
+          <tbody>${w.hits.map((h) => `<tr><td><a class="link link-hover" href="#/analyze?market=${encodeURIComponent(h.market)}"><b>${sym(h.market)}</b></a></td><td class="text-xs">${dayTxt(h.day)}</td><td>${fmtPrice(h.close)}</td><td>${(h.range * 100).toFixed(0)}%</td><td>${(h.drop * 100).toFixed(0)}%</td></tr>`).join('') || '<tr><td colspan="5" class="opacity-60">최근 30일 기록 없음</td></tr>'}</tbody>
+        </table></div>
+        <div class="text-xs opacity-60 mt-2">28일 결과 ${w.outcome.n}건 · 대상 평균 대비 ${pc(w.outcome.mean, 2)} · 결과 대기 ${w.outcome.pending}건</div>`}
       </div>`
-    }
 
-    // 두 표는 행 데이터를 기본 순서로 만들어 두고, 정렬 버튼이 sortCoins로 다시 줄 세운다(해제 = 기본 순서).
-    // 보유 중 기본 순서: 손절선까지 남은 거리가 짧은 순(toStop은 음수라 큰 값이 가까움), 가격 없는 건 맨 뒤.
-    const openData = Object.entries(d.books).flatMap(([src, b]) => b.open.map((p) => ({ ...p, src, book: LABEL[src] || src })))
-      .sort((a, b) => (b.toStop ?? -Infinity) - (a.toStop ?? -Infinity))
-    const openRow = (p) => {
-      const near = p.toStop != null && p.toStop > -0.02
-      return `<tr${near ? ' class="bg-error/10"' : ''}>
-        <td><a class="link link-hover" href="#/analyze?market=${encodeURIComponent(p.market)}"><b>${esc(p.name)}</b></a> <span class="text-xs opacity-50">${esc(p.market.replace('KRW-', ''))}</span></td>
-        <td class="text-xs">${esc(p.book)}</td>
-        <td class="text-xs">${kst(p.entryAt)}</td>
-        <td>${fmtPrice(p.entryPrice)}</td>
-        <td>${fmtPrice(p.price)}</td>
-        <td>${pc(p.ret)}</td>
-        <td class="${near ? 'text-error font-bold' : ''}">${p.toStop == null ? '—' : `${(p.toStop * 100).toFixed(1)}%`} <span class="text-xs opacity-50">(${fmtPrice(p.stopLoss)})</span></td>
-        <td>${p.toTake == null ? '—' : `+${(p.toTake * 100).toFixed(1)}%`} <span class="text-xs opacity-50">(${fmtPrice(p.takeProfit)})</span></td>
-        <td class="text-xs">${p.heldDays.toFixed(1)} / ${p.holdMax}일</td>
-      </tr>`
+    if (d.empty || !d.books) {
+      view.innerHTML = `${head}<div class="alert mb-4">아직 시작 전입니다 — 매일 09:05에 실행됩니다.</div>${watchHtml}`
+      return
     }
-    const openSort = { key: null, dir: null }
-    // 장부 필터(전체/장부 하나) — XL 장부가 생기며 보유 중이 수백 줄이 됐다(10-22). 두 표에 함께 적용하고 정렬과 같이 동작한다.
-    const bookFilter = { key: '' }
-    const byBook = (rows) => (bookFilter.key ? rows.filter((r) => r.src === bookFilter.key) : rows)
-    const openHtml = () => sortCoins(byBook(openData), openSort.key, openSort.dir).map(openRow).join('') || '<tr><td colspan="9" class="opacity-60">보유 없음</td></tr>'
-
-    const EXIT = { sl: '<span class="badge badge-sm badge-error">손절</span>', tp: '<span class="badge badge-sm badge-success">익절</span>', time: '<span class="badge badge-sm badge-info">기한</span>' }
-    const EXIT_KO = { sl: '손절', tp: '익절', time: '기한' }
-    // 종료 거래 기본 순서: 최근 청산 순
-    const closedData = Object.entries(d.books).flatMap(([src, b]) => b.closed.map((c) => ({ ...c, src, book: LABEL[src] || src, exitLabel: EXIT_KO[c.exitType] || c.exitType })))
-      .sort((a, b) => b.exitAt - a.exitAt)
-    const closedRow = (c) => {
-      // 청산 뒤 가격이 청산가보다 낮으면(손절 후 더 빠짐 / 익절 후 되밀림) 청산이 도움이 된 것
-      const helped = c.afterExit == null ? null : c.afterExit < 0
-      return `<tr>
-        <td><b>${esc(c.name)}</b> <span class="text-xs opacity-50">${esc(c.market.replace('KRW-', ''))}</span></td>
-        <td class="text-xs">${esc(c.book)}</td>
-        <td>${EXIT[c.exitType] || esc(c.exitType)}</td>
-        <td class="text-xs">${kst(c.entryAt)} → ${kst(c.exitAt)}</td>
-        <td>${pc(c.net)} <span class="text-xs opacity-60">${won(c.pnl)}</span></td>
-        <td>${pc(c.holdNow)}</td>
-        <td>${helped == null ? '<span class="opacity-40">—</span>' : helped ? '<span class="text-success">✔ 도움</span>' : '<span class="text-warning">✖ 아쉬움</span>'}</td>
-      </tr>`
-    }
-    const closedSort = { key: null, dir: null }
-    // 정렬·필터를 전부 적용한 뒤 앞 300줄만 그린다 — XL 장부는 주당 수백 건씩 청산돼 표가 끝없이 커진다
-    const CLOSED_MAX = 300
-    const closedHtml = () => {
-      const rows = sortCoins(byBook(closedData), closedSort.key, closedSort.dir)
-      if (!rows.length) return '<tr><td colspan="7" class="opacity-60">종료 거래 없음</td></tr>'
-      const more = rows.length > CLOSED_MAX ? `<tr><td colspan="7" class="opacity-60 text-xs">외 ${rows.length - CLOSED_MAX}건 — 장부 필터나 정렬로 좁혀 보세요</td></tr>` : ''
-      return rows.slice(0, CLOSED_MAX).map(closedRow).join('') + more
-    }
-    const oth = (key, label, hint) => sortTh('po', openSort, key, label, hint)
-    const cth = (key, label, hint) => sortTh('pc', closedSort, key, label, hint)
-
+    const BOOK = { trend: ['추세 보유', '#60a5fa'], hold: ['계속 보유 (대조)', '#f59e0b'], half: ['절반만 보유 (대조)', '#a3a3a3'] }
+    const VERDICT = { running: '진행 중', pass: '✅ 통과', fail: '⛔ 실패', open: '⏸ 미결 — 연장 중', expired: '⏹ 미결로 종료' }
+    const card = ([k, b]) => `<div class="card bg-base-200 p-4">
+        <h3 class="font-bold" style="color:${BOOK[k][1]}">${BOOK[k][0]}</h3>
+        <div class="text-2xl font-bold mt-1">${fmt(Math.round(b.equity))}원</div>
+        <div class="text-sm mt-1">수익 ${pc(b.ret, 2)} · 최대 낙폭 -${(b.mdd * 100).toFixed(1)}%</div>
+      </div>`
+    const coinRow = (c) => `<tr><td><b>${sym(c.market)}</b></td>
+        <td>${c.holding ? '<span class="badge badge-sm badge-success">보유</span>' : '<span class="badge badge-sm">현금</span>'}</td>
+        <td>${fmtPrice(c.price)}</td><td>${c.signal ? fmtPrice(c.signal.close) : '—'}</td><td>${c.signal ? fmtPrice(Math.round(c.signal.ema)) : '—'}</td>
+        <td>${c.signal ? pc(c.signal.close / c.signal.ema - 1) : '—'}</td><td>${pc(c.ret, 2)}</td></tr>`
+    const tradeRow = (t) => `<tr><td class="text-xs">${kst(t.at)}</td><td><b>${sym(t.market)}</b></td><td>${t.side === 'buy' ? '매수' : '매도'}</td><td>${fmtPrice(t.price)}</td><td>${fmt(Math.round(t.krw))}원</td><td>${pc(t.net, 2)}</td></tr>`
     view.innerHTML = `${head}
-      <div class="text-xs opacity-70 mb-4">실제 업비트 호가로 가상 체결 · 장부별 ${fmt(P.START_CASH)}원${xl ? `(1천만 장부는 ${fmt(xl.startCash)}원·최대 ${xl.maxOpen}건)` : ''}, 건당 ${fmt(P.POSITION_KRW)}원, 수수료 ${(P.FEE ?? 0) * 100}%×2, 손절 슬리피지 ${(P.STOP_SLIP ?? 0) * 100}% ·
-        시작 ${kst(new Date(d.startedAt).getTime())} · 마지막 실행 ${kst(new Date(d.lastRun).getTime())}. 판정은 11-05 점검 때 진입일 t로 합니다(표본이 적을 땐 방향만 참고).
-        ${(d.modelChanges || []).map((m) => `<br>⚙️ ${kst(m.at)} 체결 모델 v${m.fillModel}${m.fillModel === 2 ? ' 적용 — 스캔 직후 매수 · 호가 단위 반영 · 손절은 1분봉 체결가' : ' · 실험 설정 변경'}. 다른 모델로 산 거래와 섞어 비교하지 마세요(터미널 리포트가 모델별로 나눠 보여 줍니다).`).join('')}</div>
-      <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4 mb-4">${Object.entries(d.books).map(([src, b]) => card(src, b)).join('')}</div>
+      <div class="text-sm mb-4"><b>${d.day}일째</b> / ${d.evalDays}일 · ${VERDICT[d.verdict] || esc(d.verdict)} · 마지막 실행 ${kst(new Date(d.lastRun).getTime())}
+        <div class="text-xs opacity-60">통과 기준: 낙폭이 계속 보유의 0.75배 이하, 수익이 절반 보유보다 높고 0%보다도 높음</div></div>
+      ${d.pricesMissing ? '<div class="alert alert-warning mb-4">현재가를 받지 못해 마지막 기록으로 표시합니다.</div>' : ''}
+      <div class="grid md:grid-cols-3 gap-4 mb-4">${['trend', 'hold', 'half'].map((k) => card([k, d.books[k]])).join('')}</div>
       <div class="card bg-base-200 p-4 mb-4">
-        <h3 class="font-bold mb-2">평가금 추이</h3>
-        <div id="paper-equity"></div>
-      </div>
-      ${xlKeys.length ? `<div class="card bg-base-200 p-4 mb-4">
-        <h3 class="font-bold mb-2">1천만 장부 평가금 추이 <span class="text-sm font-normal opacity-60">— 축 크기가 달라 따로 그린다</span></h3>
-        <div id="paper-equity-xl"></div>
-      </div>` : ''}
-      <label class="flex items-center gap-2 mb-2 text-sm">장부 <select id="paperBook" class="select select-sm select-bordered bg-white text-black"><option class="text-black" value="">전체</option>${Object.keys(d.books).map((k) => `<option class="text-black" value="${k}">${esc(LABEL[k] || k)}</option>`).join('')}</select> <span class="opacity-60">보유 중·종료 거래 표에 함께 적용</span></label>
-      <div class="card bg-base-200 p-4 mb-4">
-        <h3 class="font-bold mb-1">보유 중 <span class="text-sm font-normal opacity-60">— 기본은 손절선에 가까운 순, 2% 안쪽은 빨간색 · 열 이름을 누르면 정렬</span></h3>
+        <h3 class="font-bold mb-2">지금 상태</h3>
         <div class="overflow-x-auto"><table class="table table-sm">
-          <thead><tr>${oth('name', '코인')}${oth('book', '장부')}${oth('entryAt', '진입')}${oth('entryPrice', '진입가')}${oth('price', '현재가')}${oth('ret', '수익률')}${oth('toStop', '손절선까지', '0에 가까울수록(내림차순 위쪽) 손절선이 가깝다')}${oth('toTake', '익절선까지')}${oth('heldDays', '보유')}</tr></thead>
-          <tbody id="paperOpenRows">${openHtml()}</tbody>
+          <thead><tr><th>코인</th><th>상태</th><th>현재가</th><th>판단한 종가</th><th>EMA50</th><th>종가와 EMA50 차이</th><th>매수 뒤 수익</th></tr></thead>
+          <tbody>${d.coins.map(coinRow).join('')}</tbody>
         </table></div>
       </div>
-      <div class="card bg-base-200 p-4">
-        <h3 class="font-bold mb-1">종료 거래 <span class="text-sm font-normal opacity-60">— 기본은 최근 청산 순 · '계속 들고 있었다면'은 진입가 대비 지금 가격. 청산 뒤 가격이 청산가보다 낮으면 ✔ 도움</span></h3>
+      <div class="card bg-base-200 p-4 mb-4"><h3 class="font-bold mb-2">평가금 추이</h3><div id="paper-equity"></div></div>
+      <div class="card bg-base-200 p-4 mb-4">
+        <h3 class="font-bold mb-2">매매 기록</h3>
         <div class="overflow-x-auto"><table class="table table-sm">
-          <thead><tr>${cth('name', '코인')}${cth('book', '장부')}${cth('exitLabel', '청산')}${cth('exitAt', '진입 → 청산', '청산 시각 기준')}${cth('net', '수익')}${cth('holdNow', '계속 들고 있었다면')}${cth('afterExit', '청산 판단', '청산 뒤 가격 변화 기준 — 오름차순 위쪽이 청산이 가장 도움 된 거래')}</tr></thead>
-          <tbody id="paperClosedRows">${closedHtml()}</tbody>
+          <thead><tr><th>시각</th><th>코인</th><th>구분</th><th>체결가</th><th>금액</th><th>수익</th></tr></thead>
+          <tbody>${d.trades.map(tradeRow).join('') || '<tr><td colspan="6" class="opacity-60">아직 매매 없음</td></tr>'}</tbody>
         </table></div>
-      </div>`
-    document.getElementById('paperBook').addEventListener('change', (e) => {
-      bookFilter.key = e.target.value
-      document.getElementById('paperOpenRows').innerHTML = openHtml()
-      document.getElementById('paperClosedRows').innerHTML = closedHtml()
-    })
-    bindSort(view, 'po', openSort, () => { document.getElementById('paperOpenRows').innerHTML = openHtml() })
-    bindSort(view, 'pc', closedSort, () => { document.getElementById('paperClosedRows').innerHTML = closedHtml() })
-    const series = (keys) => keys.map((src) => ({
-      name: LABEL[src] || src, color: COLOR[src] || '#c7d2e6',
-      points: d.equity.map((e) => ({ at: e.at, value: e[src] })),
-    }))
-    Charts.multiLine($('#paper-equity'), series(baseKeys))
-    if (xlKeys.length) Charts.multiLine($('#paper-equity-xl'), series(xlKeys))
+      </div>
+      ${watchHtml}`
+    Charts.multiLine($('#paper-equity'), ['trend', 'hold', 'half'].map((k) => ({
+      name: BOOK[k][0], color: BOOK[k][1], points: d.equity.map((e) => ({ at: e.at, value: e[k] })),
+    })))
   },
 
   async scorecard() {
