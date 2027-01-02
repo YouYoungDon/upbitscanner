@@ -8,6 +8,7 @@ import { readBody } from '../lib/http-body.mjs'
 import { confirmedOhlcvByPeriod } from '../lib/ohlcv.mjs'
 import { getMarkets, getDayCandles, getMinuteCandles, getTicker, candlesToOhlcv } from '../lib/upbit.mjs'
 import { analyzeMarket } from '../lib/analyze.mjs'
+import { buildChecklist } from '../lib/checklist.mjs'
 import { buildResults, buildInsights, buildVerify, buildHistory, buildScans, findScanByTimestamp, buildMomentum, buildRecommendations, buildScorecard } from './api.mjs'
 import { createScanRunner } from './scan-job.mjs'
 import { readArchive, coinHistory, ARCHIVE } from '../lib/archive.mjs'
@@ -153,14 +154,20 @@ const server = createServer(async (req, res) => {
       const market = url.searchParams.get('market')
       const tf = url.searchParams.get('tf') || 'day'
       if (!market || !/^KRW-[A-Z0-9]+$/.test(market)) return sendJson(res, 400, { error: 'invalid market' })
-      const candles = tf === 'day' ? await getDayCandles(market, 201)
-        : await getMinuteCandles(market, tf === '4h' ? 240 : 60, 201)
+      // 체크리스트는 화면 봉과 상관없이 일봉으로 판단한다(ETH·BTC는 자기 추세를 보므로 BTC 일봉이 필요 없다)
+      const needBtc = market !== 'KRW-BTC' && market !== 'KRW-ETH'
+      const [candles, dayRaw, btcRaw] = await Promise.all([
+        tf === 'day' ? null : getMinuteCandles(market, tf === '4h' ? 240 : 60, 201),
+        getDayCandles(market, 201),
+        needBtc ? getDayCandles('KRW-BTC', 201) : null,
+      ]).then(([m, d, b]) => [tf === 'day' ? d : m, d, b])
       if (!candles || candles.length < 31) return sendJson(res, 400, { error: 'no data' })
       const ohlcv = candlesToOhlcv(candles)
       const confirmed = confirmedOhlcvByPeriod(ohlcv, Date.now(), tf === 'day' ? 86400 : (tf === '4h' ? 240 : 60) * 60)
       const weights = await readWeights()
       const result = analyzeMarket(confirmed, { weights }) // 지표/신호는 확정봉
-      return sendJson(res, 200, { market, tf, ohlcv, ...result }) // 차트용 ohlcv는 전체 유지
+      const checklist = buildChecklist({ market, dayBars: dayRaw && candlesToOhlcv(dayRaw), btcBars: btcRaw && candlesToOhlcv(btcRaw), now: Date.now() })
+      return sendJson(res, 200, { market, tf, ohlcv, ...result, checklist }) // 차트용 ohlcv는 전체 유지
     }
     if (p === '/api/scan' && req.method === 'POST') {
       return sendJson(res, 200, runner.start())

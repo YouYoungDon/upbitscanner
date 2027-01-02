@@ -355,7 +355,7 @@ const routes = {
             <div class="card bg-base-200 shadow"><div class="card-body p-4"><h3 class="card-title text-sm">지표</h3><div id="ind" class="opacity-60 text-sm">-</div></div></div>
             <div class="card bg-base-200 shadow"><div class="card-body p-4"><h3 class="card-title text-sm">🕯️ 캔들 모양분석</h3><div id="cp" class="opacity-60 text-sm">-</div></div></div>
           </div>
-          <div class="card bg-base-200 shadow"><div class="card-body p-4"><h3 class="card-title text-sm">종합 신호</h3><div id="sig" class="opacity-60 text-sm">-</div></div></div>
+          <div class="card bg-base-200 shadow"><div class="card-body p-4"><h3 class="card-title text-sm">사기 전 확인</h3><div id="sig" class="opacity-60 text-sm">-</div></div></div>
         </div>
       </div>`
     let tf = 'day', ct = 'candle', cache = null
@@ -378,22 +378,24 @@ const routes = {
     const load = async () => {
       if (!selected) return
       $('#title').innerHTML = `<b>${esc(nameOf[selected] || '')}</b> <span class="opacity-60 text-xs">${esc(selected)}</span>`
-      $('#ind').textContent = '불러오는 중…'
+      for (const id of ['#ind', '#cp', '#sig']) $(id).textContent = '불러오는 중…' // 앞 코인의 결과가 남아 보이지 않게
+      const want = selected + tf
       const r = await api(`/api/analyze?market=${encodeURIComponent(selected)}&tf=${tf}`)
-      if (r.error) { $('#ind').textContent = '조회 실패: ' + esc(r.error); return }
+      if (want !== selected + tf || !$('#ind')) return // 그새 다른 코인·봉을 골랐거나 화면을 떠남
+      if (r.error) { $('#ind').textContent = '조회 실패: ' + r.error; $('#cp').textContent = $('#sig').textContent = '-'; return }
       cache = r; draw()
       const ind = r.indicators
-      $('#ind').innerHTML = `현재가 <b>${fmt(ind.price)}</b><br>
+      $('#ind').innerHTML = `현재가 <b>${fmtPrice(r.ohlcv.at(-1).close)}</b> <span class="text-xs">· 아래 지표는 마지막으로 마감된 봉(종가 ${fmtPrice(ind.price)}) 기준</span><br>
         RSI ${ind.rsi?.toFixed(1) ?? '-'} · Stoch K ${ind.stoch?.k.toFixed(1) ?? '-'} D ${ind.stoch?.d.toFixed(1) ?? '-'}<br>
-        MACD hist ${ind.macd?.hist.toFixed(2) ?? '-'} · WR ${ind.wr?.toFixed(1) ?? '-'}<br>
-        EMA20 ${fmt(ind.ema20?.toFixed(2))} / EMA50 ${fmt(ind.ema50?.toFixed(2))} · Vol ${ind.volRatio?.toFixed(2) ?? '-'}x`
+        MACD hist ${fmtInd(ind.macd?.hist)} · WR ${ind.wr?.toFixed(1) ?? '-'}<br>
+        EMA20 ${fmtInd(ind.ema20)} / EMA50 ${fmtInd(ind.ema50)} · Vol ${ind.volRatio?.toFixed(2) ?? '-'}x`
       const cp = r.candlePatterns
       $('#cp').innerHTML = [
         ...cp.bullish.map((p) => `<span class="badge badge-success gap-1 m-0.5">▲ ${esc(p)}</span>`),
         ...cp.bearish.map((p) => `<span class="badge badge-error gap-1 m-0.5">▼ ${esc(p)}</span>`),
         ...cp.neutral.map((p) => `<span class="badge badge-ghost gap-1 m-0.5">· ${esc(p)}</span>`),
       ].join(' ') || '<span class="opacity-60">감지된 패턴 없음</span>'
-      $('#sig').innerHTML = scoreBreakdownHtml(r)
+      $('#sig').innerHTML = checklistHtml(r.checklist)
     }
     view.querySelectorAll('[data-tf]').forEach((el) => el.onclick = () => {
       tf = el.dataset.tf; view.querySelectorAll('[data-tf]').forEach((x) => x.classList.toggle('btn-active', x === el)); load()
@@ -853,45 +855,39 @@ function topTable(list = [], n = 10) {
       </tr>`).join('')}</tbody></table></div>`
 }
 
-// 개별분석 점수 합산 내역 (기본점수 × 가중치 → 소계 → 콤보 배수 → 합계)
-function scoreBreakdownHtml(r) {
-  const bd = r.scoreBreakdown
-  if (!bd) { // 구버전 응답 호환
-    return `매수: ${esc(r.buy.join(', ')) || '없음'} <b>(${r.buyScore.toFixed(1)})</b><br>매도: ${esc(r.sell.join(', ')) || '없음'} <b>(${r.sellScore.toFixed(1)})</b>`
+// 지표 값 표시 — 1,000원 이상은 정수, 1원 이상은 소수 둘째 자리, 1원 미만은 유효숫자 4자리(차트 축과 같은 규칙)
+function fmtInd(v) {
+  if (!Number.isFinite(v)) return '-'
+  const a = Math.abs(v)
+  return v.toLocaleString('ko-KR', a >= 1000 ? { maximumFractionDigits: 0 } : a >= 1 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 4 })
+}
+
+// 개별분석 "사기 전 확인" — lib/checklist.mjs 결과를 그린다. 통과해도 매수 추천으로 읽히지 않게 한다.
+function checklistHtml(c) {
+  if (!c) return '<span class="opacity-60">체크리스트를 불러오지 못했습니다</span>'
+  const past = (p) => `과거 이런 코인은 이후 7일 동안 알트 평균보다 ${p.map((x) => Math.abs(x).toFixed(1)).join(' / ')}%p 뒤처졌습니다 (2021~23 / 24~25 / 26년)`
+  const text = {
+    market: (x) => [`시장: ${x.symbol} 추세`, x.ema == null ? '' : `어제 종가 ${fmtInd(x.close)}원 ${x.status === 'ok' ? '>' : '≤'} EMA50 ${fmtInd(x.ema)}원`,
+      x.status === 'caution' ? '추세 규칙으로는 현금을 들고 쉬는 구간입니다' : ''],
+    volume: (x) => ['거래량 급증', x.ratio == null ? '' : `어제 거래량이 20일 평균의 ${x.ratio.toFixed(1)}배${x.status === 'caution' ? (x.up ? ' (오른 날)' : ' (내린 날)') : ''}`,
+      x.status === 'caution' ? past(x.past) : ''],
+    sell: (x) => ['매도 신호 겹침', x.status === 'unknown' ? '' : x.signals.length ? x.signals.join(' · ') : '켜진 매도 신호 없음',
+      x.status === 'caution' ? past(x.past) : x.signals.length ? '주의 기준에는 못 미칩니다' : ''],
+    liquidity: (x) => ['거래대금', x.value == null ? '' : `최근 20일 하루 중간값 ${fmt(+(x.value / 1e8).toFixed(1))}억 원`,
+      x.status === 'caution' ? '5억 원 미만이라 사고팔 때 손해가 큽니다' : ''],
   }
-  const side = (b, fullLabels, color, title) => {
-    // 점수 없는 정보 라벨([익절]/[콤보] 등 항목·콤보에 안 잡힌 것) 보존
-    const shown = new Set([...b.items.map((x) => x.label), ...b.combos.map((c) => c.label)])
-    const extras = (fullLabels || []).filter((l) => !shown.has(l))
-    if (!b.items.length && !b.combos.length && !extras.length) return `<div class="text-xs opacity-60">${title}: 없음</div>`
-    const rows = b.items.map((it) => `
-      <tr><td class="sig-tip" title="${esc(sigTip(it.label))}">${esc(it.label)}</td>
-        <td class="text-right opacity-70">${(+it.base).toFixed(0)}</td>
-        <td class="text-center opacity-70">×${(+it.weight).toFixed(2)}</td>
-        <td class="text-right font-medium">${(+it.score).toFixed(2)}</td></tr>`).join('')
-    const subtotalRow = b.combos.length ? `
-      <tr class="border-t border-base-300"><td class="opacity-60 text-xs" colspan="3">소계</td>
-        <td class="text-right opacity-70">${b.subtotal.toFixed(2)}</td></tr>` : ''
-    const comboRows = b.combos.map((c) => `
-      <tr><td class="${c.mult >= 1 ? 'text-success' : 'text-error'} sig-tip" title="${esc(sigTip(c.label))}">${esc(c.label)}</td>
-        <td colspan="2" class="text-center opacity-70">×${c.mult.toFixed(2)}</td>
-        <td></td></tr>`).join('')
-    const table = !b.items.length && !b.combos.length ? '' : `
-      <table class="table table-xs">
-        <thead><tr><th>신호</th><th class="text-right">기본</th><th class="text-center">가중</th><th class="text-right">점수</th></tr></thead>
-        <tbody>${rows}${subtotalRow}${comboRows}</tbody>
-        <tfoot><tr class="border-t-2 border-base-300"><td class="font-bold" colspan="3">합계</td>
-          <td class="text-right font-bold ${color}">${b.total.toFixed(2)}</td></tr></tfoot>
-      </table>`
-    const extrasNote = extras.length ? `<div class="text-xs opacity-50 mt-1">ℹ️ ${extras.map((l) => `<span class="sig-tip" title="${esc(sigTip(l))}">${esc(l)}</span>`).join(' · ')}</div>` : ''
-    return `
-      <div class="font-semibold text-sm ${color} mb-1">${title} <span class="badge badge-sm ${color === 'text-success' ? 'badge-success' : 'badge-error'}">${b.total.toFixed(1)}</span></div>
-      ${table}${extrasNote}`
-  }
-  return `<div class="flex flex-col gap-3">
-    <div>${side(bd.buy, r.buy, 'text-success', '🟢 매수')}</div>
-    <div>${side(bd.sell, r.sell, 'text-error', '🔴 매도')}</div>
-  </div>`
+  const badge = { ok: ['badge-ghost', '통과'], caution: ['badge-warning', '주의'], unknown: ['badge-outline', '확인 불가'] }
+  const rows = c.items.map((x) => {
+    const [title, detail, note] = text[x.key](x), [cls, label] = badge[x.status]
+    return `<div class="flex gap-3 items-start py-2 border-t border-base-300">
+      <span class="badge ${cls} badge-sm shrink-0 w-16 mt-0.5">${label}</span>
+      <div><div class="font-medium text-sm">${esc(title)}</div>
+        <div class="text-xs opacity-80">${esc(detail || '일봉 데이터가 부족합니다')}</div>
+        ${note ? `<div class="text-xs opacity-60">${esc(note)}</div>` : ''}</div></div>`
+  }).join('')
+  const head = [c.cautions ? `주의 ${c.cautions}개` : '', c.unknown ? `확인 불가 ${c.unknown}개` : ''].filter(Boolean).join(' · ') || '걸린 항목 없음'
+  return `<div class="font-semibold mb-1">${head}</div>${rows}
+    <p class="text-xs opacity-60 mt-2">피할 코인을 거르는 확인표입니다. 모두 통과해도 오를 코인이라는 뜻은 아니에요. 어떤 봉을 보든 어제 마감된 일봉으로 판단합니다.</p>`
 }
 
 async function runScan() {
