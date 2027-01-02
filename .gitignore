@@ -4,6 +4,8 @@ node_modules/
 
 .superpowers/
 data/scan-archive.jsonl
+data/momentum-archive.jsonl
+reports/
 data/coingecko-map.json
 data/coingecko-cache.json
 data/flow-log.json

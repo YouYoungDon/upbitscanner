@@ -13,6 +13,7 @@
     "analyze": "node scripts/analyze.mjs",
     "scorecard": "node scripts/scorecard.mjs",
     "paper:report": "node scripts/research/paper-report.mjs",
+    "month": "node scripts/month-data.mjs",
     "trend:report": "node scripts/research/trend-report.mjs",
     "strategy-backtest": "node scripts/strategy-backtest.mjs",
     "exit-backtest": "node scripts/exit-backtest.mjs",

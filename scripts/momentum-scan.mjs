@@ -9,10 +9,11 @@ import { sendTelegram } from '../lib/notify.mjs'
 import { ensureEvents, applyEventDefense } from '../lib/exchange-events.mjs'
 import { readPositions } from '../lib/positions.mjs'
 import { ensureKimchi, splitPremiumHot } from '../lib/kimchi.mjs'
+import { appendMissingScans } from '../lib/archive.mjs'
 
 // 최근 15일 보관 — 주간 분석이 14일 창으로 +3/+7일 적중률을 본다. 30회(3.7일)였을 땐 그 칸이 늘 비었다(2026-10-19 QA).
 // 횟수가 아니라 기간으로 자른다(수동 실행이 끼어도 14일이 남게). MAX_SCANS는 폭주 대비 상한일 뿐이다.
-// 모멘텀은 반등 스캔과 달리 무제한 아카이브(scan-archive.jsonl)가 없어 이 파일이 유일한 기록이다.
+// 영구 기록은 momentum-archive.jsonl에 따로 쌓는다(월말 결산용, 2027-01-02부터).
 const KEEP_MS = 15 * 86400_000
 const MAX_SCANS = 400
 
@@ -76,6 +77,7 @@ async function main() {
     fresh.scans = keepRecent(rollingAppend(fresh.scans || [], { timestamp: new Date().toISOString(), picks, chase }, MAX_SCANS), KEEP_MS)
     await writeJson('momentum-log.json', fresh)
     scanNum = fresh.totalScans
+    try { appendMissingScans(fresh.scans) } catch (e) { console.error(`모멘텀 영구 기록 실패(다음 스캔이 채움): ${e.message}`) }
   })
 
   console.log(`모멘텀 스캔 #${scanNum} 완료 — 추세지속 ${picks.length}종목 (추격주의 ${chase.length}종목 제외 — 당일 과열·국내 과열)`)

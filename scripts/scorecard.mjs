@@ -9,6 +9,7 @@ import { confirmedOhlcvAsOf } from '../lib/ohlcv.mjs'
 import { extractEpisodes, scoreEpisode, scoreEpisodeExit, neededCandleCount, mergeEpisodes, applyExcess, needsExcess, isDelisted } from '../lib/scorecard.mjs'
 import { marketDailyReturns, mergeDailyReturns } from '../lib/market-baseline.mjs'
 import { scoreStrategyOutcome } from '../lib/strategy.mjs'
+import { buildMonths, recentMonths } from './month-data.mjs'
 
 // 🎯전략 태그 에피소드 중 SL/TP 채점이 미확정인 것 (config 없으면 항상 false)
 const needsStrategyScore = (e, config) =>
@@ -132,4 +133,8 @@ async function main() {
   console.log(`청산 채점: live ${live} / backfill ${back} / 소급분 재계산 ${exitRescored}`)
 }
 
-main()
+await main()
+// 월말 결산용 표 갱신(reports/). 채점은 이미 저장됐고, 실패하면 종료 코드로 일일 점검에 드러난다.
+try {
+  if ((await buildMonths(recentMonths())).length) process.exitCode = 1
+} catch (e) { console.error('월별 자료 갱신 실패:', e); process.exitCode = 1 }

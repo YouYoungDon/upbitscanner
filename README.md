@@ -10,7 +10,7 @@
 | 스캐너 | 목적 | 출력 | 스케줄 |
 |--------|------|------|--------|
 | `monitor.mjs` | 반등 초입 포착(과매도→반전) + SMC 신호 | `monitor-log.json`(최근 30회) + `scan-archive.jsonl`(무제한) | 3시간마다 xx:00 |
-| `momentum-scan.mjs` | 추세 지속 포착(이미 오르는 종목) | `momentum-log.json`(최근 15일) | 3시간마다 xx:02 |
+| `momentum-scan.mjs` | 추세 지속 포착(이미 오르는 종목) | `momentum-log.json`(최근 15일) + `momentum-archive.jsonl`(무제한) | 3시간마다 xx:02 |
 
 반등 스캐너는 과매수 종목을 매도로만 보므로, 이미 상승 중인 추세 종목은 모멘텀 스캐너가 따로 잡는다.
 
@@ -32,6 +32,7 @@ npm run momentum            # 모멘텀 스캔 1회
 npm run analyze -- KRW-BTC  # 개별 종목 분석
 npm run weekly -- --force   # 주간 분석 강제 실행
 npm run scorecard           # 픽 스코어카드 채점
+npm run month               # 월말 결산용 CSV(reports/<달>/). 매일 09:10 채점 뒤 자동 갱신
 npm run trend:report        # 추세 보유 모의매매 · 바닥 다지기 관찰 보고
 npm run paper:report        # 스캐너 픽 판정 · 사전 등록 필터 · 종료된 장부 기록
 npm run bot                 # 텔레그램 봇 (상주)
