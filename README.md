@@ -157,7 +157,7 @@ BTC와 ETH를 반씩 나눠 따로 판단하고 손절·익절은 없다.
 | `scripts/telegram-bot.mjs` · `scripts/news-watch.mjs` · `server/server.mjs` | 상주 데몬 |
 | `scripts/run-logged.mjs` | 작업 실행기(창 없이, 로그 이어 붙이기, 종료 코드 전달) |
 | `scripts/install-scheduler.ps1` | 작업 등록/제거 + 전원 설정 (PS 5.1 호환을 위해 ASCII만) |
-| `scripts/research/` | 재생 측정 도구(signal-ablation · accumulation · news · risk · paper-report · trend-report · redesign) |
+| `scripts/research/` | 재생 측정 도구(signal-ablation · accumulation · news · risk · paper-report · trend-report · redesign · score-check) |
 
 ## 스캔 흐름 (monitor)
 
