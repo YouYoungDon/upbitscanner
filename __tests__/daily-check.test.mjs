@@ -63,9 +63,9 @@ describe('trendFlag — 추세 보유 장부의 오늘 처리 여부', () => {
     expect(trendFlag(st(D - 1), at(0, 41)).ok).toBe(false)
     expect(trendFlag(st(D), at(0, 41)).ok).toBe(true)
   })
-  it('한 코인만 밀려도 짚고, 장부가 없으면 시작 전이라고 알린다', () => {
+  it('한 코인만 밀려도 짚고, 장부가 없으면 백업에서 되살리라고 알린다', () => {
     expect(trendFlag(st(D, D - 1, D - 2), at(5)).text).toContain('KRW-ETH')
-    expect(trendFlag(null, at(5))).toMatchObject({ ok: false })
+    expect(trendFlag(null, at(5))).toMatchObject({ ok: false, text: expect.stringContaining('백업') })
   })
 })
 

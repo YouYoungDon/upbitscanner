@@ -1,5 +1,5 @@
 // 추세 보유 장부·바닥 다지기 관찰 보고서(읽기 전용, API 호출 없음): npm run trend:report
-import { readJson } from '../../lib/store.mjs'
+import { readTrendState } from '../../lib/trend-file.mjs'
 import { TREND, evaluateTrend } from '../../lib/trend-hold.mjs'
 import { WATCH, readWatchRecords, watchOutcome } from '../../lib/base-watch.mjs'
 
@@ -7,8 +7,8 @@ const pct = (v, d = 1) => (v == null || !Number.isFinite(v) ? '-' : `${v >= 0 ? 
 const date = (d) => new Date(d * 86400_000).toISOString().slice(0, 10)
 const KO = { running: '⏳ 진행 중', pass: '✅ 통과 — 소액 실전을 논의할 자격', fail: '⛔ 실패 — 규칙 접기', open: '⏸ 미결 — 730일까지 한 번 연장', expired: '⏹ 730일에도 미결 — 접기' }
 
-const st = await readJson('trend-hold.json', null)
-if (!st) console.log('추세 보유 장부: 아직 시작 전(매일 09:05 실행)')
+const st = await readTrendState().catch((e) => { console.log(`⚠️ ${e.message}`); return null })
+if (!st) process.exitCode = 1
 else {
   const e = evaluateTrend(st), sells = st.trades.filter((t) => t.side === 'sell')
   console.log(`[추세 보유] 시작 ${date(st.startDay)} · ${e.day}일째 / ${TREND.EVAL_DAYS}일 · 기록 ${st.equity.length}일 · ${KO[e.verdict]}`)

@@ -14,6 +14,7 @@ import { buildResults, buildInsights, buildVerify, buildHistory, buildScans, fin
 import { createScanRunner } from './scan-job.mjs'
 import { readArchive, coinHistory, ARCHIVE } from '../lib/archive.mjs'
 import { loadTrendView } from '../lib/trend-hold.mjs'
+import { readTrendState } from '../lib/trend-file.mjs'
 import { readWatchRecords, watchSummary } from '../lib/base-watch.mjs'
 import { readPositions, evalPositions, validatePosition, upsertPosition, deletePosition, writePositions } from '../lib/positions.mjs'
 
@@ -57,6 +58,7 @@ async function serveStatic(res, urlPath) {
 }
 
 const server = createServer(async (req, res) => {
+  res.setHeader('X-Frame-Options', 'DENY') // 다른 사이트가 화면을 끼워 넣고 클릭을 유도하지 못하게
   try {
     if (!isAllowedRequest(req)) return sendJson(res, 403, { error: '이 PC의 대시보드에서만 쓸 수 있습니다' })
     const url = new URL(req.url, `http://${req.headers.host}`)
@@ -72,7 +74,7 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, buildScorecard(await readJson('scorecard.json', { episodes: [] })))
     }
     if (p === '/api/paper') {
-      return sendJson(res, 200, await loadTrendView({ readJson, getTicker, readWatch: async () => watchSummary(await readWatchRecords()) }))
+      return sendJson(res, 200, await loadTrendView({ readState: readTrendState, getTicker, readWatch: async () => watchSummary(await readWatchRecords()) }))
     }
     if (p === '/api/positions' && req.method === 'GET') {
       const positions = readPositions()

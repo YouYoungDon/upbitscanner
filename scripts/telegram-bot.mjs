@@ -16,6 +16,7 @@ import {
   formatCoin, formatStatus, formatStrategy, formatPositions, formatScorecard, formatHelp, formatNotFound, formatPaper,
 } from '../lib/bot-commands.mjs'
 import { loadTrendView } from '../lib/trend-hold.mjs'
+import { readTrendState } from '../lib/trend-file.mjs'
 import { readWatchRecords, watchSummary } from '../lib/base-watch.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -137,7 +138,7 @@ async function handleScorecard() {
 async function handlePaper() {
   const v = await localApi('/api/paper', 15_000)
   if (v) return formatPaper(v)
-  return formatPaper(await loadTrendView({ readJson, getTicker, readWatch: async () => watchSummary(await readWatchRecords()) }))
+  return formatPaper(await loadTrendView({ readState: readTrendState, getTicker, readWatch: async () => watchSummary(await readWatchRecords()) }))
 }
 
 function handleScan() {

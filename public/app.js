@@ -401,7 +401,7 @@ const routes = {
       const want = selected + tf
       const r = await safeApi(`/api/analyze?market=${encodeURIComponent(selected)}&tf=${tf}`)
       if (want !== selected + tf || !$('#ind')) return // 그새 다른 코인·봉을 골랐거나 화면을 떠남
-      if (r.error) { $('#ind').textContent = '조회 실패: ' + r.error; $('#cp').textContent = $('#sig').textContent = '-'; return }
+      if (r.error) { cache = null; $('#chart').innerHTML = ''; $('#ind').textContent = '조회 실패: ' + r.error; $('#cp').textContent = $('#sig').textContent = '-'; return }
       cache = r; draw()
       const ind = r.indicators
       $('#ind').innerHTML = `현재가 <b>${fmtPrice(r.ohlcv.at(-1).close)}</b> <span class="text-xs">· 아래 지표는 마지막으로 마감된 봉(종가 ${fmtPrice(ind.price)}) 기준</span><br>
@@ -570,6 +570,10 @@ const routes = {
       view.innerHTML = '<div class="alert alert-error">데이터 조회 실패 — 서버 연결을 확인하세요.</div>'
       return
     }
+    if (d.error) {
+      view.innerHTML = `<div class="alert alert-error">모의 장부를 불러오지 못했습니다 — ${esc(d.error)}</div>`
+      return
+    }
     const head = `<h2 class="text-2xl font-bold mb-1">🧪 추세 보유 모의매매</h2>
       <div class="text-sm opacity-70 mb-4">BTC·ETH를 반씩 나눠, 어제 종가가 EMA50보다 높으면 보유하고 아니면 현금으로 둡니다. 실제 주문은 내지 않습니다.</div>`
     const pc = (v, digits = 1) => v == null ? '<span class="opacity-40">—</span>'
@@ -581,7 +585,7 @@ const routes = {
     const w = d.watch
     const watchHtml = `<div class="card bg-base-200 p-4">
         <h3 class="font-bold mb-1">바닥 다지기 관찰 <span class="text-sm font-normal opacity-60">— 매수 신호가 아닙니다. 과거 데이터에서는 이후 상승으로 이어지지 않았고, 새 기록으로 확인 중입니다</span></h3>
-        ${!w ? '<div class="text-sm opacity-60">아직 기록이 없습니다.</div>' : `<div class="overflow-x-auto"><table class="table table-sm">
+        ${w?.error ? `<div class="alert alert-error text-sm">${esc(w.error)}</div>` : !w ? '<div class="text-sm opacity-60">아직 기록이 없습니다.</div>' : `<div class="overflow-x-auto"><table class="table table-sm">
           <thead><tr><th>코인</th><th>기록일</th><th>당시 종가</th><th>30일 가격 폭</th><th>180일 고점 대비</th></tr></thead>
           <tbody>${w.hits.map((h) => `<tr><td><a class="link link-hover" href="#/analyze?market=${encodeURIComponent(h.market)}"><b>${sym(h.market)}</b></a></td><td class="text-xs">${dayTxt(h.day)}</td><td>${fmtPrice(h.close)}</td><td>${(h.range * 100).toFixed(0)}%</td><td>${(h.drop * 100).toFixed(0)}%</td></tr>`).join('') || '<tr><td colspan="5" class="opacity-60">최근 30일 기록 없음</td></tr>'}</tbody>
         </table></div>

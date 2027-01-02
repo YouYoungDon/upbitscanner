@@ -77,7 +77,7 @@ Get-ScheduledTask -TaskName 'Upbit*'
 
 | 도구 | 쓰는 법 | 하는 일 |
 |------|--------|--------|
-| 스킬 `/daily-check [시간]` | "오늘 점검해" 또는 `/daily-check 72` | `node scripts/daily-check.mjs`(읽기 전용) 결과를 정상 기준과 대조해 이상만 보고 — 작업 9개, 절전·재시작, 스캔 슬롯 누락·소요, 뉴스 소스 중단, 모의매매 3장부 |
+| 스킬 `/daily-check [시간]` | "오늘 점검해" 또는 `/daily-check 72` | `node scripts/daily-check.mjs`(읽기 전용) 결과를 정상 기준과 대조해 이상만 보고 — 작업 9개, 절전·재시작, 스캔 슬롯 누락·소요, 뉴스 소스 중단, 추세 보유 모의매매 |
 | 에이전트 `upbit-reviewer` | "upbit-reviewer로 독립 리뷰해" 또는 `@agent-upbit-reviewer` | `/code-review` 다음 단계의 독립 리뷰(Opus, 읽기 전용). 고정 실험 규칙·통계 편향·장애 내성을 저장소 기준으로 본다 |
 
 ## 모의매매: BTC·ETH 추세 보유 (2027-01-02~)
@@ -91,7 +91,8 @@ BTC와 ETH를 반씩 나눠 따로 판단하고 손절·익절은 없다.
   **규칙과 기준은 시작한 뒤 바꾸지 않는다.** 통과해도 증명이 아니라 소액 실전을 논의할 자격이다
 - **바닥 다지기 관찰**: 조건에 맞는 알트를 매일 기록만 한다. 과거 데이터에서는 이후 상승으로 이어지지 않아 매수 신호로 쓰지 않는다
 - 보기: 대시보드 🧪 모의매매, 텔레그램 `모의`, `npm run trend:report`
-- 데이터: `data/trend-hold.json` · `data/base-watch.jsonl` (git에 올리지 않는다)
+- 데이터: `data/trend-hold.json` · `data/base-watch.jsonl` (git에 올리지 않는다). 실행할 때마다 `data/archive/trend-hold/`에 날짜별 사본을 남긴다(최근 14개, 같은 디스크)
+- 파일이 없거나 깨지면 새로 시작하지 않고 멈춰 텔레그램으로 알린다. 가장 최근 사본을 원래 이름으로 `data/`에 복사하면 이어진다
 - 설계와 근거: `docs/superpowers/specs/2027-01-01-trend-hold-design.md`, 측정 `scripts/research/redesign/README.md`
 
 ## 스캐너 픽 판정 (2026-10-08~)
@@ -125,7 +126,7 @@ BTC와 ETH를 반씩 나눠 따로 판단하고 손절·익절은 없다.
 | `코인 <심볼>` · `c <심볼>` | 코인 분석 (예: `c SOL`, `코인 솔라나`) |
 | `status` · `s` | 시장 요약 |
 | `전략` · `포지션` · `스코어카드` | 조용한 바닥 전략 성적 · 보유 포지션 · 픽 성과 |
-| `모의` | 추세 보유 장부 현황(평가금·낙폭·코인별 상태) · 바닥 다지기 관찰 |
+| `모의` | 추세 보유 장부 현황(평가금·낙폭·코인별 상태) |
 | `help` | 명령 목록 |
 
 ## 뉴스·공지 데몬 (`scripts/news-watch.mjs`)

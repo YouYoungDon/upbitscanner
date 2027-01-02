@@ -39,6 +39,10 @@ describe('가격 표시·문구', () => {
   it('홈에 적중률 1위 문구가 없다', () => {
     expect(src).not.toContain('적중률1위')
   })
+  it('모의매매 화면은 오류를 "시작 전"보다 먼저 본다', () => {
+    expect(src.indexOf('if (d.error)')).toBeGreaterThan(0)
+    expect(src.indexOf('if (d.error)')).toBeLessThan(src.indexOf('아직 시작 전입니다'))
+  })
   it('지연 배지는 스캔 두 번(6시간)을 놓친 7시간부터', () => {
     expect(src).toContain('> 7 * 3600 * 1000')
   })
