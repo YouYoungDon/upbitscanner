@@ -5,6 +5,7 @@ import { dirname, join, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readJson, withLock, readWeights } from '../lib/store.mjs'
 import { readBody } from '../lib/http-body.mjs'
+import { isLocalWrite } from '../lib/local-write.mjs'
 import { confirmedOhlcvByPeriod } from '../lib/ohlcv.mjs'
 import { getMarkets, getDayCandles, getMinuteCandles, getTicker, candlesToOhlcv } from '../lib/upbit.mjs'
 import { analyzeMarket } from '../lib/analyze.mjs'
@@ -59,6 +60,7 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host}`)
     const p = url.pathname
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !isLocalWrite(req)) return sendJson(res, 403, { error: '이 PC의 대시보드에서만 바꿀 수 있습니다' })
 
     if (p === '/api/results') {
       return sendJson(res, 200, buildResults(await readJson('monitor-log.json', { scans: [] })))

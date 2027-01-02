@@ -1,7 +1,8 @@
 import '../lib/env.mjs' // .env 로드(스케줄러 환경 캐시 미스 대비) — Telegram 알림 토큰 확보
 import { getDayCandles, getMinuteCandles, getTicker, candlesToOhlcv } from '../lib/upbit.mjs'
 import { confirmedOhlcvAsOf, confirmedOhlcvByPeriod } from '../lib/ohlcv.mjs'
-import { readPositions, evalPositions } from '../lib/positions.mjs'
+import { readPositions } from '../lib/positions.mjs'
+import { runPositionAlerts } from '../lib/position-alerts.mjs'
 import { detectSignals, detectPatterns, applyCombos, PATTERN_SCORE } from '../lib/signals.mjs'
 import { detectLiquiditySweep, detectVBottom } from '../lib/smc-signals.mjs'
 import { detectQuietBottom, strategyLevels } from '../lib/strategy.mjs'
@@ -279,24 +280,8 @@ async function warnNewsDaemonStale() {
 
 // 보유 포지션(data/positions.json) 중 손절선 도달 종목 경고 (콘솔 + Telegram)
 async function notifyPositionAlerts() {
-  const positions = readPositions()
-  if (!positions.length) return
-  const tickers = await getTicker(positions.map((p) => p.market)) || []
-  const priceOf = Object.fromEntries(tickers.map((t) => [t.market, t.trade_price]))
-  const hit = evalPositions(positions, priceOf).filter((p) => p.hitSL)
-  if (!hit.length) return
-  console.log('⚠️ 손절선 도달:', hit.map((p) => `${p.korean_name}(${p.price}≤${p.stopLoss})`).join(', '))
-  const TG_TOKEN = process.env.TELEGRAM_TOKEN
-  const TG_CHAT_ID = process.env.TELEGRAM_CHAT_ID
-  if (!TG_TOKEN || !TG_CHAT_ID) return
-  const lines = hit.map((p) => `• ${p.korean_name}(${p.market.replace('KRW-', '')}) ${p.price} ≤ SL ${p.stopLoss} (${p.plPct}%)`)
-  try {
-    await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: TG_CHAT_ID, text: `⚠️ 손절선 도달\n\n${lines.join('\n')}` }),
-      signal: AbortSignal.timeout(5_000),
-    })
-  } catch { /* 무시 */ }
+  const configured = process.env.TELEGRAM_TOKEN && process.env.TELEGRAM_CHAT_ID
+  await runPositionAlerts(readPositions(), { getTicker, send: configured ? sendTelegram : null })
 }
 
 // Telegram 알림 — 매수 상위 5종을 근거·경고와 함께 전송 (HTML)

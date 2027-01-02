@@ -3,6 +3,7 @@ import {
   computePremium, mapToBinance, premiumBand, coinFlag, ensureKimchi,
   OVERHEAT_PCT, DISCOUNT_PCT, COIN_FLAG_PCT,
 } from '../lib/kimchi.mjs'
+import { fetchBinancePrices } from '../lib/binance.mjs'
 
 describe('computePremium', () => {
   it('KRW / (USDT*환율) - 1', () => {
@@ -97,5 +98,21 @@ describe('ensureKimchi', () => {
   it('빈 입력 → neutral', async () => {
     const r = await ensureKimchi([], { now: 1_000_000, deps: mkDeps() })
     expect(r.coverage).toBe(0)
+  })
+  it('티커가 겹치는 코인은 진짜 짝과 비교한다 — 업비트 AI(젠신)는 바이낸스 AIGENSYN, 바이낸스 AI는 Sleepless AI', async () => {
+    const rows = [...upbitRows, { market: 'KRW-AI', trade_price: 14.3 }]
+    const prices = new Map([['BTCUSDT', 70000], ['AIUSDT', 0.0095], ['AIGENSYNUSDT', 0.0102]])
+    const r = await ensureKimchi(['KRW-BTC', 'KRW-AI'], { now: 1, deps: mkDeps({ getTicker: vi.fn(async () => rows), fetchBinancePrices: vi.fn(async () => prices) }) })
+    expect(r.byMarket['KRW-AI'].binanceUsdt).toBe(0.0102)
+  })
+})
+
+describe('fetchBinancePrices', () => {
+  it('거래 중인 종목만 요청한다 — 상장폐지된 종목은 옛 가격이 그대로 내려온다', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => [{ symbol: 'BTCUSDT', price: '1' }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await fetchBinancePrices()
+    vi.unstubAllGlobals()
+    expect(fetchMock.mock.calls[0][0]).toContain('symbolStatus=TRADING')
   })
 })

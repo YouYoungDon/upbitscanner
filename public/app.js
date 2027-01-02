@@ -12,6 +12,25 @@ async function api(path, opts) {
   return r.json()
 }
 
+// 서버가 꺼져 있어도 예외 대신 { error }를 돌려준다 — 화면이 "불러오는 중"에 멈추지 않게.
+const safeApi = (path, opts) => api(path, opts).catch(() => ({ error: '서버에 연결할 수 없습니다' }))
+
+// 마켓 목록을 한 번만 받는다. 실패하면 비워 둬 다음에 다시 받는다.
+async function loadMarkets() {
+  if (marketsList?.length) return
+  const r = await safeApi('/api/markets')
+  marketsList = Array.isArray(r) ? r : null
+}
+
+// 기록 화면 코인 검색: 티커·KRW-티커·한글 이름. 정확히 같은 것 → 이름에 포함된 것. 못 찾거나 비었으면 null.
+function findCoin(list, q) {
+  const s = q.trim(), up = s.toUpperCase()
+  if (!s) return null
+  if (/^KRW-[A-Z0-9]+$/.test(up)) return up
+  const hit = (list || []).find((m) => m.market === 'KRW-' + up || m.korean_name === s) || (list || []).find((m) => m.korean_name.includes(s))
+  return hit ? hit.market : null
+}
+
 let marketsList = null // 전체 KRW 마켓 목록 캐시 (개별분석 탭 코인 리스트용)
 
 function setActiveTab(tab) {
@@ -149,7 +168,7 @@ const routes = {
       view.innerHTML = '<div class="alert alert-error">데이터 조회 실패 — 서버 연결을 확인하세요.</div>'
       return
     }
-    const stale = res.timestamp && (Date.now() - new Date(res.timestamp)) > 14 * 3600 * 1000
+    const stale = res.timestamp && (Date.now() - new Date(res.timestamp)) > 7 * 3600 * 1000 // 3시간 스캔을 두 번 넘게 놓침
     const regime = res.regime
       ? `· 레짐 <span class="badge badge-sm ${res.regime.label === '확장' ? 'badge-success' : res.regime.label === '수축' ? 'badge-error' : 'badge-warning'}">${res.regime.emoji} ${esc(res.regime.label)}</span>`
       : ''
@@ -181,7 +200,6 @@ const routes = {
     </div>`
     const insLine = [
       ins?.topSignal ? `최다신호 <span class="badge badge-ghost badge-sm">${esc(ins.topSignal.key || ins.topSignal)}${ins.topSignal.count ? ' ×' + ins.topSignal.count : ''}</span>` : '',
-      ins?.bestHitRate ? `적중률1위 <span class="badge badge-success badge-sm">${esc(ins.bestHitRate.key)} ${Math.round((ins.bestHitRate.hitRate || 0) * 100)}%</span>` : '',
     ].filter(Boolean).join(' · ')
 
     const positions = pos.positions || []
@@ -211,7 +229,7 @@ const routes = {
         </div>
         <div class="pos-body cursor-pointer" onclick="location.hash='#/analyze?market=${encodeURIComponent(p.market)}'">
           <div class="flex items-center justify-between gap-2 pr-12"><span class="font-semibold">${esc(p.korean_name || p.market)}</span> ${st}</div>
-          <div class="flex items-baseline flex-wrap gap-x-2 mt-0.5"><span class="text-lg font-bold">${fmt(p.price)}</span> ${plBig} ${toSL}</div>
+          <div class="flex items-baseline flex-wrap gap-x-2 mt-0.5"><span class="text-lg font-bold">${fmtPrice(p.price)}</span> ${plBig} ${toSL}</div>
           ${gauge}
         </div>
       </div>`
@@ -311,8 +329,9 @@ const routes = {
         e.stopPropagation()
         if (!confirm(`${b.dataset.name} 포지션을 삭제할까요?`)) return
         try {
-          await api(`/api/positions?market=${encodeURIComponent(b.dataset.market)}`, { method: 'DELETE' })
-          routes.home()
+          const r = await api(`/api/positions?market=${encodeURIComponent(b.dataset.market)}`, { method: 'DELETE' })
+          if (r.error) alert('삭제 실패 — ' + r.error)
+          else routes.home()
         } catch { alert('삭제 실패 — 네트워크를 확인하세요') }
       }
     })
@@ -359,7 +378,7 @@ const routes = {
         </div>
       </div>`
     let tf = 'day', ct = 'candle', cache = null
-    if (!marketsList) { try { marketsList = await api('/api/markets') } catch { marketsList = [] } }
+    await loadMarkets()
     const nameOf = Object.fromEntries((marketsList || []).map((m) => [m.market, m.korean_name]))
     const renderList = (q = '') => {
       const qq = q.trim(), up = qq.toUpperCase()
@@ -367,7 +386,7 @@ const routes = {
       $('#coinCount').textContent = `(${list.length})`
       $('#coinlist').innerHTML = list.map((m) =>
         `<div class="coin-row${m.market === selected ? ' active' : ''}" data-market="${m.market}">${esc(m.korean_name)} <span class="opacity-60 text-xs">${esc(m.market.replace('KRW-', ''))}</span></div>`,
-      ).join('') || '<span class="opacity-60 text-xs">결과 없음</span>'
+      ).join('') || `<span class="opacity-60 text-xs">${marketsList ? '결과 없음' : '코인 목록을 받지 못했습니다 — 서버 연결을 확인하고 새로고침하세요'}</span>`
       $('#coinlist').querySelectorAll('.coin-row').forEach((row) => { row.onclick = () => { selected = row.dataset.market; renderList($('#search').value); load() } })
     }
     const draw = () => {
@@ -380,7 +399,7 @@ const routes = {
       $('#title').innerHTML = `<b>${esc(nameOf[selected] || '')}</b> <span class="opacity-60 text-xs">${esc(selected)}</span>`
       for (const id of ['#ind', '#cp', '#sig']) $(id).textContent = '불러오는 중…' // 앞 코인의 결과가 남아 보이지 않게
       const want = selected + tf
-      const r = await api(`/api/analyze?market=${encodeURIComponent(selected)}&tf=${tf}`)
+      const r = await safeApi(`/api/analyze?market=${encodeURIComponent(selected)}&tf=${tf}`)
       if (want !== selected + tf || !$('#ind')) return // 그새 다른 코인·봉을 골랐거나 화면을 떠남
       if (r.error) { $('#ind').textContent = '조회 실패: ' + r.error; $('#cp').textContent = $('#sig').textContent = '-'; return }
       cache = r; draw()
@@ -425,9 +444,11 @@ const routes = {
     const showVerify = async () => {
       $('#rBody').innerHTML = '<span class="loading loading-spinner"></span>'
       const [v, res, hist] = await Promise.all([
-        api('/api/verify'), api('/api/results'), api('/api/history'),
+        safeApi('/api/verify'), safeApi('/api/results'), safeApi('/api/history'),
       ])
       if (!$('#rSegVerify')?.classList.contains('btn-active')) return // 그새 기록 탭으로 전환됐으면 중단(레이스 방지)
+      const failed = v.error || res.error || hist.error
+      if (failed) { $('#rBody').innerHTML = `<div class="alert alert-error">데이터 조회 실패 — ${esc(failed)}</div>`; return }
       const bar = (rate) => `<progress class="progress progress-success w-24 align-middle" value="${Math.round((rate || 0) * 100)}" max="100"></progress>`
       const retCell = (ar) => ar == null ? '-' : `<span class="${ar >= 0 ? 'text-success' : 'text-error'}">${ar >= 0 ? '+' : ''}${ar}%</span>`
       // 현재 쓰는 신호만 본 표에, 제거된 신호(과거 집계)는 접힌 영역에. 표본이 적은 신호는 흐리게.
@@ -687,7 +708,7 @@ const routes = {
     const rows = (list) => list.map((e) => `<tr>
       <td><b>${esc(e.korean_name)}</b> <span class="text-xs opacity-60">${esc(e.market)}</span>${e.lowLiquidity ? ' <span class="badge badge-xs badge-warning">저유동</span>' : ''}${stratBadge(e.strategyOutcome)}</td>
       <td class="text-xs">${esc(String(e.entryTs).slice(0, 10))}</td>
-      <td>${fmt(e.entryPrice)}</td>
+      <td>${fmtPrice(e.entryPrice)}</td>
       <td>${e.score ?? '-'}</td>
       <td>${pctCell(e.ret1)}</td><td>${pctCell(e.ret3)}</td><td>${pctCell(e.ret7)}</td>
       <td>${pctCell(e.mfe7)}</td>
@@ -768,7 +789,9 @@ let histOffset = 0
 async function renderDateView() {
   histOffset = 0
   $('#hBody').innerHTML = '<span class="loading loading-spinner"></span>'
-  const data = await api(`/api/scans?limit=20&offset=0`)
+  const data = await safeApi(`/api/scans?limit=20&offset=0`)
+  if (!$('#hSegDate')?.classList.contains('btn-active')) return // 그새 다른 화면으로 전환
+  if (data.error) { $('#hBody').innerHTML = `<div class="alert alert-error">데이터 조회 실패 — ${esc(data.error)}</div>`; return }
   if (!data.items || !data.items.length) { $('#hBody').innerHTML = '<p class="opacity-60">기록 없음</p>'; return }
   const rows = (items) => items.map((s) => `
     <tr class="hover cursor-pointer" onclick="window.__scanDetail('${esc(s.timestamp)}', this)">
@@ -785,8 +808,9 @@ async function renderDateView() {
     <button id="hMore" class="btn btn-sm btn-ghost mt-2 ${data.total <= 20 ? 'hidden' : ''}">더 보기 (${data.total}건 중 ${data.items.length})</button>
   </div></div>`
   $('#hMore').onclick = async () => {
+    const more = await safeApi(`/api/scans?limit=20&offset=${histOffset + 20}`)
+    if (more.error) { $('#hMore').textContent = `조회 실패 — ${more.error} (다시 누르기)`; return }
     histOffset += 20
-    const more = await api(`/api/scans?limit=20&offset=${histOffset}`)
     $('#hRows').insertAdjacentHTML('beforeend', rows(more.items))
     const shown = Math.min(histOffset + 20, more.total)
     const btn = $('#hMore'); btn.textContent = `더 보기 (${more.total}건 중 ${shown})`
@@ -801,7 +825,7 @@ window.__scanDetail = async (ts, rowEl) => {
   if (!detailRow.classList.contains('hidden')) { detailRow.classList.add('hidden'); return }
   detailRow.classList.remove('hidden')
   cell.innerHTML = '<span class="loading loading-spinner loading-sm"></span>'
-  const scan = await api(`/api/scan-detail?timestamp=${encodeURIComponent(ts)}`)
+  const scan = await safeApi(`/api/scan-detail?timestamp=${encodeURIComponent(ts)}`)
   if (scan.error) { cell.innerHTML = '<span class="opacity-60">상세 조회 실패</span>'; return }
   cell.innerHTML = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-3 p-2">
     <div><div class="text-sm font-semibold mb-1">🟢 매수 ${scan.buy.length}</div>${topTable(scan.buy, 999)}</div>
@@ -811,22 +835,20 @@ window.__scanDetail = async (ts, rowEl) => {
 
 async function renderCoinView() {
   $('#hBody').innerHTML = `<div class="flex gap-2 mb-3">
-      <input id="hCoin" class="input input-bordered input-sm flex-1 min-w-52" placeholder="🔎 비트코인 또는 KRW-BTC">
+      <input id="hCoin" class="input input-bordered input-sm flex-1 min-w-52" placeholder="🔎 비트코인 또는 BTC">
     </div><div id="hCoinResult"></div>`
-  if (!marketsList) { try { marketsList = await api('/api/markets') } catch { marketsList = [] } }
+  await loadMarkets()
   const nameOf = Object.fromEntries((marketsList || []).map((m) => [m.market, m.korean_name]))
-  const resolve = (q) => {
-    const up = q.trim().toUpperCase()
-    if (/^KRW-[A-Z0-9]+$/.test(up)) return up
-    const hit = (marketsList || []).find((m) => m.korean_name === q.trim() || m.korean_name.includes(q.trim()))
-    return hit ? hit.market : null
-  }
   const run = async () => {
-    const market = resolve($('#hCoin').value)
+    const q = $('#hCoin').value
+    if (!q.trim()) { $('#hCoinResult').innerHTML = ''; return }
+    const market = findCoin(marketsList, q)
     if (!market) { $('#hCoinResult').innerHTML = '<p class="opacity-60">종목을 찾을 수 없습니다</p>'; return }
     $('#hCoinResult').innerHTML = '<span class="loading loading-spinner"></span>'
-    const hist = await api(`/api/coin-history?market=${encodeURIComponent(market)}`)
-    if (hist.error || !hist.length) { $('#hCoinResult').innerHTML = `<p class="opacity-60">${esc(nameOf[market] || market)} 등장 기록 없음</p>`; return }
+    const hist = await safeApi(`/api/coin-history?market=${encodeURIComponent(market)}`)
+    if (q !== $('#hCoin')?.value) return // 그새 검색어가 바뀜
+    if (hist.error) { $('#hCoinResult').innerHTML = `<div class="alert alert-error">조회 실패 — ${esc(hist.error)}</div>`; return }
+    if (!hist.length) { $('#hCoinResult').innerHTML = `<p class="opacity-60">${esc(nameOf[market] || market)} 등장 기록 없음</p>`; return }
     $('#hCoinResult').innerHTML = `<div class="card bg-base-200 shadow"><div class="card-body p-3">
       <h3 class="card-title text-sm">${esc(nameOf[market] || '')} <span class="opacity-50 text-xs">${esc(market)}</span> · ${hist.length}회</h3>
       <div class="overflow-x-auto"><table class="table table-zebra table-sm">
@@ -893,7 +915,7 @@ function checklistHtml(c) {
 async function runScan() {
   const btn = $('#scanBtn'); const prog = $('#scanProgress')
   btn.disabled = true
-  const { jobId, error } = await api('/api/scan', { method: 'POST' })
+  const { jobId, error } = await safeApi('/api/scan', { method: 'POST' })
   if (!jobId) { btn.disabled = false; prog.innerHTML = `<p class="opacity-60 text-xs">스캔 시작 실패${error ? ': ' + esc(error) : ''}</p>`; return }
   prog.innerHTML = '<progress class="progress progress-primary w-full" value="5" max="100"></progress><p class="opacity-60 text-sm">스캔 중…</p>'
   const deadline = Date.now() + 5 * 60 * 1000 // 5분 한도
@@ -930,14 +952,14 @@ async function openPosModal(mode, position) {
   $m('posTP').value = mode === 'edit' && position.takeProfit != null ? position.takeProfit : ''
   $m('posPriceHint').innerHTML = ''
 
-  if (!marketsList) { try { marketsList = await api('/api/markets') } catch { marketsList = [] } }
+  await loadMarkets()
   const nameOf = Object.fromEntries((marketsList || []).map((m) => [m.market, m.korean_name]))
 
   const showHint = async (market) => {
     $m('posPriceHint').innerHTML = '현재가 조회 중…'
-    const t = await api(`/api/ticker?market=${encodeURIComponent(market)}`)
+    const t = await safeApi(`/api/ticker?market=${encodeURIComponent(market)}`)
     if (t && t.price != null) {
-      $m('posPriceHint').innerHTML = `현재가 <b>${fmt(t.price)}</b> <button id="posFill" class="btn btn-xs btn-ghost">진입가로</button>`
+      $m('posPriceHint').innerHTML = `현재가 <b>${fmtPrice(t.price)}</b> <button id="posFill" class="btn btn-xs btn-ghost">진입가로</button>`
       $m('posFill').onclick = () => { $m('posEntry').value = t.price }
     } else { $m('posPriceHint').innerHTML = '' }
   }
